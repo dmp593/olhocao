@@ -60,10 +60,11 @@
 	</head>
 
 	<body class="flex min-h-screen flex-col font-sans leading-normal tracking-normal">
+			<a class="ui-skip-link" href="#main-content">{% trans "Skip to main content" %}</a>
 			{% include "components/messages.html" %}
 			{% block navigation %}{% include "components/navbar.html" %}{% endblock %}
 			{% include "components/assisted_customer_banner.html" %}
-			<main id="main-content" class="mt-20 flex-grow {% if assisted_customer %}pt-20 sm:pt-14{% endif %}">
+			<main id="main-content" tabindex="-1" class="mt-20 flex-grow {% if assisted_customer %}pt-20 sm:pt-14{% endif %}">
 				{% block content %}{% endblock %}
 			</main>
 			{% block footer %}{% include "components/footer.html" %}{% endblock %}

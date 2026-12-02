@@ -288,6 +288,74 @@ test("all public pages share the visual system and render without errors", async
   }
 });
 
+test("customer can read and open dashboard records with a pointer or keyboard", async ({ page }) => {
+  await login(page, customerCredentials);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const colorScheme of ["dark", "light"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/accounts/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme-resolved", colorScheme);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main")).toBeFocused();
+
+    const booking = page.locator('main a[href="/hotel/bookings/1/"]');
+    for (const interaction of ["hover", "focus"]) {
+      if (interaction === "hover") {
+        await booking.hover();
+      } else {
+        await page.mouse.move(0, 0);
+        await booking.focus();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        await expect(booking).toBeFocused();
+        await expect(booking).toHaveCSS("outline-style", "solid");
+      }
+
+      const contrast = await booking.locator("strong, .ui-badge, .text-sm").evaluateAll((labels) => {
+        // Composite the actual CSS colours, including translucent status badges.
+        const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const luminance = () => {
+          const rgb = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3).map((byte) => {
+            const value = byte / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        };
+        return labels.map((label) => {
+          const layers = ["white"];
+          for (let node = label; node; node = node.parentElement) {
+            layers.splice(1, 0, getComputedStyle(node).backgroundColor);
+          }
+          for (const color of layers) {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+          }
+          const background = luminance();
+          ctx.fillStyle = getComputedStyle(label).color;
+          ctx.fillRect(0, 0, 1, 1);
+          const text = luminance();
+          return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+        });
+      });
+      expect(Math.min(...contrast), colorScheme + " " + interaction).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/hotel/bookings/1/");
+
+  await page.goto("/hotel/bookings/");
+  const cancelled = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Booking #2" }) });
+  await expect(cancelled.getByText("Cancelled", { exact: true })).toBeVisible();
+  await page.goto("/accounts/");
+  const plan = page.locator('main a[href*="#plan-"]').first();
+  const href = await plan.getAttribute("href");
+  await plan.click();
+  await expect(page).toHaveURL(href);
+  await expect(page.locator(href.slice(href.indexOf("#")))).toBeInViewport();
+});
+
 test("customer can navigate every portal and complete a one-night booking review", async ({ page }) => {
   await login(page, customerCredentials);
   const portalPaths = [
@@ -679,4 +747,116 @@ test("management UI remains usable on a phone viewport", async ({ page }) => {
   await page.getByRole("link", { name: "Catalog" }).click();
   await expect(page).toHaveURL("/backoffice/catalog/");
   await expectConsistentPage(page);
+});
+
+test("home carousel exposes the current action and keeps Portuguese controls", async ({ page }) => {
+  await page.context().addCookies([{ name: "django_language", value: "pt", url: "http://127.0.0.1:8765" }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const hero = page.locator(".slider-container").first();
+  const active = hero.locator(".slider-slide:not([inert])");
+  await expect(active).toHaveCount(1);
+  await expect(active).toHaveAttribute("data-index", "0");
+  await hero.getByRole("button", { name: "Ir para o slide 2", exact: true }).click();
+  await expect(active).toHaveAttribute("data-index", "1");
+  await expect(hero.getByRole("link")).toHaveCount(1);
+  await expect(hero.getByRole("link")).toBeInViewport();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  const carousels = page.locator(".slider-container");
+  for (let index = 0; index < await carousels.count(); index++) {
+    const carousel = carousels.nth(index);
+    const indicators = carousel.locator(".slider-indicator");
+    for (let slideIndex = 0; slideIndex < await indicators.count(); slideIndex++) {
+      await indicators.nth(slideIndex).click();
+      const slide = carousel.locator(".slider-slide:not([inert])");
+      await expect(slide).toHaveAttribute("data-index", String(slideIndex));
+      await expect(slide.locator("h1, h2")).toHaveCount(1);
+      if (index === 0) await expect(slide.locator("a")).toHaveCount(1);
+      const layout = await slide.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const indicators = element.parentElement.querySelector(".slider-indicators").getBoundingClientRect();
+        const items = [...element.querySelectorAll("h1, h2, p, a")];
+        return items.map((item) => {
+          const box = item.getBoundingClientRect();
+          return {
+            inside: box.top >= bounds.top && box.bottom <= bounds.bottom && box.left >= bounds.left && box.right <= bounds.right,
+            clear: box.bottom <= indicators.top || box.top >= indicators.bottom || box.right <= indicators.left || box.left >= indicators.right,
+          };
+        });
+      });
+      expect(layout.length, `carousel ${index}, slide ${slideIndex}`).toBeGreaterThan(0);
+      expect(layout, `carousel ${index}, slide ${slideIndex}`).toEqual(layout.map(() => ({ inside: true, clear: true })));
+    }
+  }
+});
+
+test("home carousel text remains legible in both themes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme-resolved", colorScheme);
+    const carousels = page.locator(".slider-container");
+    expect(await carousels.count()).toBeGreaterThan(0);
+
+    for (let carouselIndex = 0; carouselIndex < await carousels.count(); carouselIndex++) {
+      const carousel = carousels.nth(carouselIndex);
+      const indicators = carousel.locator(".slider-indicator");
+      const slideCount = await indicators.count();
+      expect(slideCount).toBeGreaterThan(1);
+      for (let slideIndex = 0; slideIndex < slideCount; slideIndex++) {
+        await indicators.nth(slideIndex).click();
+        const slide = carousel.locator(".slider-slide:not([inert])");
+        await expect(slide).toHaveAttribute("data-index", String(slideIndex));
+        const contrast = await slide.evaluate((slideElement) => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const luminance = () => {
+            const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map((byte) => {
+              const value = byte / 255;
+              return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+          };
+          const walker = document.createTreeWalker(slideElement, NodeFilter.SHOW_TEXT);
+          const textElements = [];
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const element = node.parentElement;
+            if (node.textContent.trim() && element.closest("h1, h2, p") && !element.closest('[aria-hidden="true"]')) {
+              textElements.push(element);
+            }
+          }
+          return textElements.flatMap((element) => {
+            const style = getComputedStyle(element);
+            // Clipped gradients paint the text with their stops, not with the transparent color.
+            const foregrounds = style.backgroundClip === "text"
+              ? style.backgroundImage.match(/(?:rgba?|oklch|oklab|color)\([^)]*\)|#[\da-f]{3,8}/gi) || []
+              : [style.color];
+            if (!foregrounds.length) return [0];
+            const layers = [];
+            for (let node = element; node && node !== slideElement; node = node.parentElement) {
+              layers.unshift(getComputedStyle(node).backgroundColor);
+            }
+            return foregrounds.flatMap((foreground) => ["black", "white"].map((underlay) => {
+              // Bound the unknown photo with black and white under the actual CSS panel.
+              ctx.clearRect(0, 0, 1, 1);
+              for (const color of [underlay, ...layers]) {
+                ctx.fillStyle = color;
+                ctx.fillRect(0, 0, 1, 1);
+              }
+              const background = luminance();
+              ctx.fillStyle = foreground;
+              ctx.fillRect(0, 0, 1, 1);
+              const text = luminance();
+              return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+            }));
+          });
+        });
+        expect(contrast.length, `missing text: ${colorScheme}, carousel ${carouselIndex}, slide ${slideIndex}`).toBeGreaterThan(0);
+        expect(Math.min(...contrast), `${colorScheme}, carousel ${carouselIndex}, slide ${slideIndex}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
 });

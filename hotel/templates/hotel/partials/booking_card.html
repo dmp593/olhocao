@@ -1,88 +1,45 @@
 {% load i18n %}
-{% load custom_filters %}
-
-{% with current_date=current_date %}
-<article class="ui-card ui-card-interactive overflow-hidden border-b-4
-        {% if booking.status == 'payment_disputed' %}border-red-700
-        {% elif booking.status == 'pending' and not booking.is_past %}border-red-500
-        {% elif booking.is_active %}border-accent-500
-        {% elif booking.is_upcoming %}border-primary-500
-        {% else %}border-primary-300{% endif %}">
-    <div>
-        <div class="flex justify-between items-start mb-4">
-            <div>
-                <h3 class="text-xl font-bold text-primary-800">
-                    <a href="{% url 'hotel:booking_detail' booking.id %}" class="text-primary-600 hover:text-accent-500 transition-colors">
-                        #{{ booking.pk }} · {{ booking.all_pets }}
-                    </a>
-                </h3>
-                <p class="text-sm text-primary-600">
-                    {{ booking.earliest_start_date|date:"SHORT_DATE_FORMAT" }} – {{ booking.latest_end_date|date:"SHORT_DATE_FORMAT" }}
-                </p>
-            </div>
-            <span class="ui-badge
-                {% if booking.status == 'payment_disputed' %}bg-red-100 text-red-900
-                {% elif booking.status == 'pending' and not booking.is_past %}bg-red-100 text-red-800
-                {% elif booking.is_active %}bg-accent-100 text-accent-800
-                {% elif booking.is_upcoming %}bg-primary-100 text-primary-800
-                {% else %}bg-primary-50 text-primary-600{% endif %}">
-                {% if booking.status == 'payment_disputed' %}{% trans "Payment disputed" %}
-                {% elif booking.status == 'pending' %}
-                    {% if booking.is_past %}{% trans "Expired" %}{% else %}{% trans "Payment needed" %}{% endif %}
-                {% elif booking.is_active %}{% trans "Active" %}
-                {% elif booking.is_upcoming %}{% trans "Upcoming" %}
-                {% else %}{% trans "Completed" %}{% endif %}
-            </span>
+<article class="ui-card flex min-w-0 flex-col gap-4">
+    <header class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+            <h2 class="text-xl font-bold text-primary-950">
+                <a class="hover:underline" href="{% url 'hotel:booking_detail' booking.pk %}">{% trans "Booking" %} #{{ booking.pk }}</a>
+            </h2>
+            {% if booking.earliest_start_date %}<p class="mt-1 text-sm text-primary-600">{{ booking.earliest_start_date|date:"SHORT_DATE_FORMAT" }} – {{ booking.latest_end_date|date:"SHORT_DATE_FORMAT" }}</p>{% endif %}
         </div>
+        {% include "hotel/partials/booking_status.html" with booking=booking only %}
+    </header>
 
-        <div class="space-y-2 text-primary-700">
-            <div class="flex justify-between py-2">
-                <p class="font-medium">
-                    <a href="{% url 'backoffice:user_detail' booking.customer.user.pk %}">{{ booking.customer.user.get_full_name }}</a>
-                </p>
-                <div class="flex flex-col items-end">
-                    {% if booking.customer.user.email %}
-                    <a href="mailto:{{ booking.customer.user.email }}" class="text-sm">✉️ {{ booking.customer.user.email }}</a>
-                    {% endif %}
-                    {% if booking.customer.phone_number %}
-                    <a href="tel:{{ booking.customer.phone_number }}" class="text-sm">📞 {{ booking.customer.phone_number }}</a>
-                    {% endif %}
-                </div>
-            </div>
-            {% for stay in booking.stays.all %}
-            <div class="flex items-center justify-between py-2 border-b border-primary-100">
+    {% if booking.status == 'pending' and booking.is_past %}
+        <p class="text-sm text-primary-600">{% trans "Expired" %}</p>
+    {% elif booking.status == 'paid' or booking.status == 'complimentary' %}
+        <p class="text-sm text-primary-600">
+            {% if booking.is_active %}{% trans "Currently active" %}{% elif booking.is_upcoming %}{% trans "Upcoming stay" %}{% elif booking.is_past %}{% trans "Completed stay" %}{% endif %}
+        </p>
+    {% endif %}
+    <ul class="flex-1 divide-y divide-primary-100">
+        {% for stay in booking.stays.all %}
+            <li class="flex flex-wrap items-baseline justify-between gap-2 py-2">
                 <div>
-                    <p class="font-medium">
-                        <a href="{% url 'pets:detail' stay.pet.pk %}">{{ stay.pet.name }}</a>
-                    </p>
-                    <p class="text-sm">{{ stay.stay_name }}</p>
+                    <a href="{% url 'pets:detail' stay.pet.pk %}" class="ui-link">{{ stay.pet.name }}</a>
+                    <p class="text-sm text-primary-600">{{ stay.stay_name }}</p>
                 </div>
-                <p class="text-sm">{% blocktranslate count counter=stay.duration_days %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}</p>
-            </div>
-            {% endfor %}
-        </div>
-
-        <div class="mt-4 flex items-center justify-between">
-            <p class="text-lg font-bold text-primary-800">
-                {{ booking.total_price_eur|floatformat:2 }}€
-            </p>
-            {% if booking.toconline_sale_document_id %}
-            <a href="{% url 'hotel:booking_pdf' booking.id %}" target="_blank" rel="noopener noreferrer"
-               class="px-4 py-2 text-white rounded-sm text-sm hover:bg-primary-200 transition-colors">
-                {% include "icons/pdf.html" with class="text-[#EB5757] size-6 mr-2" %}
-            </a>
-            {% endif %}
-            {% if booking.status == 'pending' and not booking.is_past %}
-            <a href="{% url 'hotel:booking_retry' booking.id %}" class="ui-btn ui-btn-primary">
-                {% if request.user.is_staff %}{% trans "Send link for payment" %}{% else %}{% trans "Complete Payment" %}{% endif %}
-            </a>
-            {% else %}
-            <a href="{% url 'hotel:booking_detail' booking.id %}"
-               class="px-4 py-2 text-primary-600 hover:text-accent-500 transition-colors text-sm">
-                {% trans "View Details" %}
-            </a>
-            {% endif %}
-        </div>
+                <span class="text-sm text-primary-600">{% blocktranslate count counter=stay.duration_days %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}</span>
+            </li>
+        {% endfor %}
+    </ul>
+    <div class="flex flex-wrap items-baseline justify-between gap-2 border-t border-primary-200 pt-3">
+        <span class="text-sm text-primary-600">{% trans "Total" %}</span>
+        <strong class="text-lg text-primary-950">{{ booking.total_price_eur|floatformat:2 }} €</strong>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        {% if booking.status == 'pending' and not booking.is_past %}
+            <a href="{% url 'hotel:booking_retry' booking.pk %}" class="ui-btn ui-btn-primary">{% if request.user.is_staff %}{% trans "Send link for payment" %}{% else %}{% trans "Complete Payment" %}{% endif %}</a>
+        {% else %}
+            <a href="{% url 'hotel:booking_detail' booking.pk %}" class="ui-btn ui-btn-secondary">{% trans "View Details" %}</a>
+        {% endif %}
+        {% if booking.toconline_sale_document_id %}
+            <a href="{% url 'hotel:booking_pdf' booking.pk %}" class="ui-btn ui-btn-secondary" target="_blank" rel="noopener noreferrer">{% include "icons/pdf.html" with class="size-4" only %}{% trans "Download document" %}</a>
+        {% endif %}
     </div>
 </article>
-{% endwith %}

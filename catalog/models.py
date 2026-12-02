@@ -11,6 +11,7 @@ from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
 from hotel.models import CatalogBookingKind, CatalogItem
+from olhocao.models import unique_when
 
 CATALOG_IMAGE_EXTENSIONS = ("gif", "jpeg", "jpg", "png", "webp")
 
@@ -345,17 +346,17 @@ class AddOnAvailability(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    type_wide_key = unique_when(models.Q(target_level__isnull=True))
+
     class Meta:
         ordering = ("target_type__order", "target_level__order", "add_on__order")
         constraints = (
             models.UniqueConstraint(
-                fields=("add_on", "target_type"),
-                condition=models.Q(target_level__isnull=True),
+                fields=("add_on", "target_type", "type_wide_key"),
                 name="unique_add_on_per_catalog_type",
             ),
             models.UniqueConstraint(
                 fields=("add_on", "target_level"),
-                condition=models.Q(target_level__isnull=False),
                 name="unique_add_on_per_catalog_level",
             ),
         )

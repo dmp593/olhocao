@@ -114,6 +114,14 @@ class TocOnlineGatewayTests(SimpleTestCase):
             params={"filter[is_active]": "true", "page[size]": 1000}
         )
 
+    def test_product_creation_preserves_alphanumeric_item_codes(self):
+        self.transport._api_url.return_value = "https://example.invalid/api/products"
+        self.transport._request.return_value.json.return_value = {"data": {"id": "p1"}}
+        product = self.gateway.create_catalog_item("Product", item_code="OC-P-123")
+        self.assertEqual(product["id"], "p1")
+        payload = self.transport._request.call_args.kwargs["json"]
+        self.assertEqual(payload["data"]["attributes"]["item_code"], "OC-P-123")
+
     def test_sales_operations_use_the_v2_sales_namespace(self):
         self.transport.resources.sales.list_sales_documents.return_value = ResourceCollection(
             {
@@ -164,7 +172,7 @@ class TocOnlineGatewayTests(SimpleTestCase):
                         "scheme": "https",
                         "host": "integration.toconline.pt",
                         "port": 443,
-                        "path": "/public-file/document-token",
+                        "path": "/downloads/document-token",
                     }
                 }
             }
@@ -175,10 +183,13 @@ class TocOnlineGatewayTests(SimpleTestCase):
 
         content = gateway.download_sales_document("sale-1")
 
+        self.transport.api.documents.get_sales_document_print_url.assert_called_once_with(
+            "sale-1", params={"filter[type]": "Document", "filter[copies]": 1}
+        )
         self.assertEqual(content, b"%PDF-1.7\nvalid")
         self.assertTrue(response.closed)
         http_get.assert_called_once_with(
-            "https://integration.toconline.pt:443/public-file/document-token",
+            "https://integration.toconline.pt:443/downloads/document-token",
             timeout=7,
             allow_redirects=False,
             stream=True,

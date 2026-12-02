@@ -18,7 +18,7 @@
           <p class="ui-kicker">{% trans "Hotel" %}</p>
           <div class="flex flex-wrap items-center gap-3">
             <h1 class="ui-title">{% trans "Booking" %} #{{ booking.id }}</h1>
-            <span class="ui-badge {% if booking.status == 'paid' or booking.status == 'complimentary' %}ui-badge-success{% elif booking.status == 'pending' %}ui-badge-warning{% else %}ui-badge-danger{% endif %}">{{ booking.get_status_display }}</span>
+            {% include "hotel/partials/booking_status.html" with booking=booking only %}
           </div>
           <p class="ui-subtitle">
             {% if booking.status == "payment_disputed" %}

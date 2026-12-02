@@ -1,5 +1,6 @@
 @import "animate.css";
 @import "tailwindcss";
+@source not "./.agents";
 
 @font-face {
   font-family: "Bricolage Grotesque";
@@ -22,7 +23,7 @@
   --color-primary-200: oklch(0.89 0.007 260);
   --color-primary-300: oklch(0.81 0.011 260);
   --color-primary-400: oklch(0.68 0.015 260);
-  --color-primary-500: oklch(0.56 0.017 260);
+  --color-primary-500: oklch(0.525 0.017 260);
   --color-primary-600: oklch(0.46 0.017 260);
   --color-primary-700: oklch(0.38 0.016 260);
   --color-primary-800: oklch(0.31 0.015 260);
@@ -85,6 +86,129 @@
   height: calc(100vh - 5rem);
 }
 
+/* The photographs are configurable, so the foreground needs its own contrast. */
+.slider-content {
+  padding-top: 2rem;
+  padding-bottom: 6rem;
+}
+
+.slider-text-panel {
+  color: #fff;
+  background: rgb(17 21 29 / 92%);
+  border: 1px solid rgb(255 255 255 / 20%);
+}
+
+.slider-title-text {
+  color: #fff;
+}
+
+.slider-text-panel p {
+  color: #f4f5f7;
+}
+
+.slider-arrow,
+.slider-rotation,
+.slider-indicators {
+  color: #fff;
+  background: rgb(17 21 29 / 94%);
+  border: 1px solid rgb(255 255 255 / 50%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
+.slider-arrow,
+.slider-rotation {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.slider-arrow:hover,
+.slider-rotation:hover {
+  background: #126c64;
+}
+
+.slider-rotation[hidden] {
+  display: none;
+}
+
+.slider-rotation svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.slider-rotation .slider-play-icon,
+.slider-rotation[data-paused="true"] .slider-pause-icon {
+  display: none;
+}
+
+.slider-rotation[data-paused="true"] .slider-play-icon {
+  display: block;
+}
+
+.slider-indicator {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.slider-indicator::after {
+  content: "";
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 9999px;
+  background: #fff;
+}
+
+.slider-indicator[aria-current="true"]::after {
+  width: 1.25rem;
+  background: #ff9c5c;
+}
+
+@media (forced-colors: active) {
+  .slider-indicator::after {
+    border: 2px solid ButtonText;
+  }
+
+  .slider-indicator[aria-current="true"]::after {
+    border-color: Highlight;
+  }
+}
+
+.slider-arrow:focus-visible,
+.slider-rotation:focus-visible,
+.slider-indicator:focus-visible,
+.slider-content a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #11151d;
+}
+
+@media (max-height: 32rem), (max-width: 24rem) {
+  .slider-container {
+    min-height: 36rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .slider-arrow {
+    top: 1rem;
+    bottom: auto;
+  }
+}
+
+@media (min-width: 48rem) {
+  .slider-content {
+    padding-top: 4rem;
+    padding-bottom: 4rem;
+  }
+}
+
 /*
  * Responsive navigation is visible by default in the HTML and hidden on small
  * screens only after CSS loads. This progressive-enhancement boundary avoids a
@@ -112,8 +236,20 @@
 }
 
 @layer base {
+  :root {
+    --ui-action: #096654;
+    --ui-action-hover: #084d42;
+    --ui-on-action: #fff;
+    --ui-highlight: #e4f3ed;
+    --ui-highlight-border: #518575;
+    --ui-row: #f7f9f8;
+    --ui-row-border: #dce4e0;
+    --ui-focus: #126c5d;
+  }
+
+  html { scroll-padding-block-start: 6rem; }
   :focus-visible {
-    outline: 3px solid var(--color-accent-600);
+    outline: 3px solid var(--ui-focus);
     outline-offset: 3px;
   }
 
@@ -139,6 +275,55 @@
 }
 
 @layer components {
+  .ui-skip-link {
+    @apply sr-only;
+    &:focus {
+      @apply not-sr-only fixed start-4 top-3 z-[1100] rounded-lg px-4 py-3 font-bold shadow-lg;
+      background-color: var(--ui-action);
+      color: var(--ui-on-action);
+    }
+  }
+
+  .ui-portal-nav {
+    @apply mb-6 grid grid-cols-2 gap-1 rounded-2xl border border-primary-200 bg-white p-2 shadow-sm min-[420px]:grid-cols-3 md:flex md:flex-wrap;
+    .ui-nav-link { @apply min-h-11 justify-center text-center; }
+    .ui-nav-link[aria-current] { box-shadow: inset 0 -3px var(--ui-focus); }
+  }
+
+  .ui-dashboard-card {
+    @apply flex min-w-0 flex-col;
+  }
+
+  .ui-record-link {
+    @apply flex min-h-16 items-center gap-3 rounded-xl border p-3 transition-colors;
+    background-color: var(--ui-row);
+    border-color: var(--ui-row-border);
+    overflow-wrap: anywhere;
+    &:hover, &:focus-visible {
+      background-color: var(--ui-highlight);
+      border-color: var(--ui-highlight-border);
+    }
+  }
+
+  .ui-choice-card {
+    @apply block h-full cursor-pointer rounded-xl border-2 p-4 transition-colors;
+    border-color: var(--ui-row-border);
+  }
+
+  input:checked + .ui-choice-card {
+    border-color: var(--ui-highlight-border);
+    background-color: var(--ui-highlight);
+  }
+
+  input:focus-visible + .ui-choice-card {
+    outline: 3px solid var(--ui-focus);
+    outline-offset: 3px;
+  }
+
+  .ui-link {
+    @apply rounded-sm font-bold text-accent-800 underline decoration-1 underline-offset-4 hover:decoration-2;
+  }
+
   .ui-page {
     @apply min-h-[calc(100vh-5rem)] bg-gradient-to-b from-primary-50 to-white py-8 sm:py-12;
   }
@@ -172,7 +357,10 @@
   }
 
   .ui-btn-primary {
-    @apply bg-accent-600 text-white shadow-sm hover:bg-accent-700 focus:ring-accent-600;
+    background-color: var(--ui-action);
+    color: var(--ui-on-action);
+    @apply shadow-sm;
+    &:hover { background-color: var(--ui-action-hover); }
   }
 
   .ui-btn-secondary {
@@ -195,7 +383,7 @@
     @apply inline-flex min-h-10 items-center rounded-lg px-3 py-2 text-sm font-bold text-primary-700 transition hover:bg-primary-100 hover:text-primary-950 focus:outline-none focus:ring-2 focus:ring-accent-600 focus:ring-offset-2;
   }
 
-  .ui-nav-link-active {
+  .ui-nav-link[aria-current] {
     @apply bg-accent-50 text-accent-800;
   }
 
@@ -232,7 +420,7 @@
   }
 
   .ui-help {
-    @apply mt-1.5 text-xs text-primary-600;
+    @apply mt-1.5 text-sm leading-relaxed text-primary-600;
   }
 
   .ui-error {
@@ -291,7 +479,7 @@
   }
 
   .ui-kicker {
-    @apply mb-4 text-sm font-bold uppercase tracking-[0.16em] text-accent-700 sm:mb-5;
+    @apply mb-2 text-xs font-bold uppercase tracking-[0.12em] text-accent-800;
   }
 
   .ui-title {
@@ -390,6 +578,14 @@ html[data-theme-preference="auto"] [data-theme-current-icon="auto"] {
 }
 
 html[data-theme-resolved="dark"] {
+  --ui-action: #89d8c7;
+  --ui-action-hover: #a8e9da;
+  --ui-on-action: #102e28;
+  --ui-highlight: #233e3a;
+  --ui-highlight-border: #689f91;
+  --ui-row: #212935;
+  --ui-row-border: #394453;
+  --ui-focus: #89ddc9;
   --ui-dark-page: #11151d;
   --ui-dark-page-raised: #171c25;
   --ui-dark-surface: #1c222d;
@@ -413,8 +609,16 @@ html[data-theme-resolved="dark"] .ui-patterned-page {
 }
 
 html[data-theme-resolved="dark"] .ui-patterned-page .bg-paws {
-  opacity: 0.1;
+  opacity: 0.035;
   filter: invert(1) hue-rotate(180deg);
+}
+
+html[data-theme-resolved="dark"] .bg-accent-50,
+html[data-theme-resolved="dark"] .bg-accent-100,
+html[data-theme-resolved="dark"] .bg-accent-50\/50,
+html[data-theme-resolved="dark"] .hover\:bg-accent-50:hover,
+html[data-theme-resolved="dark"] .focus\:bg-accent-50:focus {
+  background-color: var(--ui-highlight);
 }
 
 html[data-theme-resolved="dark"] .bg-white {
@@ -429,6 +633,7 @@ html[data-theme-resolved="dark"] .bg-white\/95 {
   background-color: rgb(28 34 45 / 95%);
 }
 
+html[data-theme-resolved="dark"] .ui-portal-nav,
 html[data-theme-resolved="dark"] .ui-card,
 html[data-theme-resolved="dark"] .ui-menu-panel,
 html[data-theme-resolved="dark"] .ui-table-wrap,
@@ -474,6 +679,13 @@ html[data-theme-resolved="dark"] .ui-empty {
   background-color: var(--ui-dark-page-raised);
   color: #e2e8f0;
 }
+
+html[data-theme-resolved="dark"] .ui-kicker,
+html[data-theme-resolved="dark"] .ui-link {
+  color: #9ee3d2;
+}
+
+html[data-theme-resolved="dark"] .ui-error { color: #ffbdba; }
 
 html[data-theme-resolved="dark"] .ui-label,
 html[data-theme-resolved="dark"] .ui-table td {
@@ -624,7 +836,7 @@ html[data-theme-resolved="dark"] .hover\:text-accent-700:hover {
   color: var(--color-accent-200);
 }
 
-html[data-theme-resolved="dark"] .ui-nav-link-active,
+html[data-theme-resolved="dark"] .ui-nav-link[aria-current],
 html[data-theme-resolved="dark"] .ui-theme-option[aria-pressed="true"],
 html[data-theme-resolved="dark"] .ui-theme-segment[aria-pressed="true"],
 html[data-theme-resolved="dark"] .ui-service-row-selected {
@@ -719,6 +931,11 @@ html[data-theme-resolved="dark"] [data-theme-logo] {
 
 html[data-theme-resolved="dark"] * {
   --tw-ring-offset-color: var(--ui-dark-surface);
+}
+
+.ui-btn:focus-visible, .ui-nav-link:focus-visible, .ui-field:focus-visible {
+  outline: 3px solid var(--ui-focus);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

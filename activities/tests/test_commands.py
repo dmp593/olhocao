@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 
 from activities.models import (
     EntitlementRefund,
@@ -157,6 +158,27 @@ class ActivityRecoveryCommandTests(TestCase):
         call_command("maintain_activities", stdout=StringIO())
 
         retry_refund.assert_called_once_with(refund)
+
+    @patch("activities.management.commands.maintain_activities.issue_activity_document_safely")
+    def test_paid_pack_expiring_before_retry_still_gets_its_invoice(self, issue_document):
+        now = timezone.now()
+        offering = create_offering(mode=OfferingMode.PACK, remote_id="expired-pack")
+        pack = offering.entitlements.create(
+            customer=self.entitlement.customer,
+            pet=self.entitlement.pet,
+            status=EntitlementStatus.ACTIVE,
+            merchant_reference="paid-expiring-pack",
+            item_name_snapshot=offering.catalog_item.name,
+            unit_price_eur_snapshot=offering.price_eur,
+            paid_at=now,
+            current_period_end=now,
+            provider_capture_id="captured-pack",
+            document_status=BookingDocumentStatus.FAILED,
+        )
+        call_command("maintain_activities", stdout=StringIO())
+        pack.refresh_from_db()
+        self.assertEqual(pack.status, EntitlementStatus.EXPIRED)
+        issue_document.assert_called_once_with(pack)
 
     @patch("activities.management.commands.maintain_activities.expire_finished_entitlements")
     @patch("activities.management.commands.maintain_activities.issue_activity_document_safely")

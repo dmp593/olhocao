@@ -5,7 +5,7 @@ from django.db.models import Q
 
 from activities.models import (
     EntitlementRefund,
-    EntitlementStatus,
+    OfferingMode,
     RefundStatus,
     ServiceEntitlement,
     SubscriptionCycle,
@@ -38,8 +38,7 @@ class Command(BaseCommand):
         expired_count = expire_finished_entitlements()
         retried_count = 0
         entitlements = ServiceEntitlement.objects.filter(
-            status=EntitlementStatus.ACTIVE,
-            offering__mode__in=("one_off", "pack"),
+            offering_mode_snapshot__in=(OfferingMode.ONE_OFF, OfferingMode.PACK),
             paid_at__isnull=False,
             provider_capture_id__gt="",
             document_status__in=(BookingDocumentStatus.PENDING, BookingDocumentStatus.FAILED),

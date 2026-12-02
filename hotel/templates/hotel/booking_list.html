@@ -3,8 +3,8 @@
 {% load static %}
 
 {% block booking_content %}
-<section class="relative py-8 sm:py-12">
-    <div class="container mx-auto px-4 relative z-10">
+<section>
+    <div>
         <div class="mb-8 flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
             <div>
                 <p class="ui-kicker">{% trans "Hotel" %}</p>
@@ -13,13 +13,12 @@
             
             <!-- Filter Dropdown -->
             <div class="relative">
-                <form method="get" class="flex items-center">
-                    <label for="status-filter" class="sr-only">{% trans "Filter by status" %}</label>
+                <form method="get" class="flex flex-wrap items-end gap-2">
+                    <div><label for="status-filter" class="ui-label">{% trans "Filter by status" %}</label>
                     <select 
                         id="status-filter" 
                         name="status"
-                        data-submit-on-change
-                        class="ui-field pr-10"
+                        class="ui-field"
                     >
                         <option value="all" {% if status_filter == 'all' %}selected{% endif %}>
                             {% trans "All Bookings" %}
@@ -39,10 +38,8 @@
                         <option value="past" {% if status_filter == 'past' %}selected{% endif %}>
                             {% trans "Past Stays" %}
                         </option>
-                    </select>
-                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-primary-500">
-                        {% include "icons/chevron_down.html" with class="w-4 h-4" %}
-                    </div>
+                    </select></div>
+                    <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Apply filters" %}</button>
                 </form>
             </div>
         </div>
@@ -60,13 +57,13 @@
             {% include "components/pagination.html" with page_obj=page_obj %}
         </div>
         {% else %}
-        <div class="bg-white rounded-xl shadow-md p-8 text-center">
+        <div class="ui-card text-center">
             <div class="text-primary-400 mb-4">
                 {% include "icons/inbox.html" with class="w-16 h-16 mx-auto" %}
             </div>
-            <h3 class="text-xl font-medium text-primary-800 mb-2">
+            <h2 class="text-xl font-medium text-primary-800 mb-2">
                 {% trans "No bookings found" %}
-            </h3>
+            </h2>
             <p class="text-primary-600">
                 {% if status_filter != 'all' %}
                     {% trans "You don't have any bookings with this status" %}
@@ -75,7 +72,7 @@
                 {% endif %}
             </p>
             {% if status_filter != 'all' %}
-                <a href="?status=all" class="mt-4 inline-block text-accent-500 hover:text-accent-600">
+                <a href="?status=all" class="ui-link mt-4 inline-block">
                     {% trans "View all bookings" %} →
                 </a>
             {% endif %}

@@ -17,19 +17,19 @@
         </div>
     </div>
 
-    <div class="container mx-auto px-4 relative z-10">
+    <div class="ui-container relative z-10">
         {% include "ui/public_page_header.html" with eyebrow=site_settings.contact_eyebrow title=site_settings.contact_title subtitle=site_settings.contact_subtitle icon="icons/pet_hotel.html" only %}
 
         <div class="grid lg:grid-cols-2 gap-12 items-start max-w-6xl mx-auto">
             <!-- Contact Form Section -->
-            <div class="bg-white rounded-2xl shadow-xl overflow-hidden animate__animated animate__fadeInLeft">
-                <div class="bg-primary-700 px-6 py-4">
-                    <h3 class="text-2xl font-bold text-white flex items-center">
-                        {% include "icons/envelope.html" with class="w-6 h-6 mr-2 text-accent-300" %}
+            <div class="ui-card">
+                <div class="mb-5">
+                    <h2 class="text-2xl font-bold text-primary-950 flex items-center">
+                        {% include "icons/envelope.html" with class="w-6 h-6 mr-2 text-accent-700" %}
                         {% trans "Send us a message" %}
-                    </h3>
+                    </h2>
                 </div>
-                <div class="p-8">
+                <div>
                     <form method="post" novalidate class="space-y-6">
                         {% csrf_token %}
 
@@ -48,7 +48,7 @@
                         {% include "ui/form_field.html" with field=form.message only %}
 
                         <button type="submit" class="ui-btn ui-btn-primary w-full">
-                            {% include "icons/paper_airplane.html" with class="w-5 h-5 mr-2 text-white" %}
+                            {% include "icons/paper_airplane.html" with class="size-5" %}
                             {% trans "Send Message" %}
                         </button>
                     </form>
@@ -56,7 +56,7 @@
             </div>
             
             <!-- Right Column (Map and Info) -->
-            <div class="space-y-8 animate__animated animate__fadeInRight">
+            <div class="min-w-0 space-y-8">
                 <!-- Map Section -->
                 <div class="relative h-96 rounded-2xl shadow-xl overflow-hidden group">
                     <iframe class="w-full h-full" 
@@ -69,7 +69,7 @@
                     {% comment %}
                     <div class="absolute inset-0 bg-gradient-to-t from-primary-900/50 to-transparent flex items-end p-6 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                         <div class="text-white">
-                            <h3 class="text-2xl font-bold">{% trans "Our Location" %}</h3>
+                            <h2 class="text-2xl font-bold">{% trans "Our Location" %}</h2>
                             <p>Rua Quinta dos Frades, 904, 2400-821 Leiria</p>
                         </div>
                     </div>
@@ -79,21 +79,21 @@
                 <!-- Info Cards -->
                 <div class="grid md:grid-cols-1 gap-6">
                     <!-- Hours Card -->
-                    <div class="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300">
+                    <div class="ui-card">
                         <div class="flex items-start">
                             <span class="mr-4 mt-1 text-accent-500">{% include "icons/clock.html" with class="w-6 h-6" %}</span>
                             <div>
-                                <h3 class="text-xl font-bold text-primary-800 mb-3">{% trans "Opening Hours" %}</h3>
+                                <h2 class="text-xl font-bold text-primary-800 mb-3">{% trans "Opening Hours" %}</h2>
                                 <ul class="space-y-2 text-primary-600">
-                                    <li class="flex items-center">
+                                    <li class="flex flex-wrap items-baseline gap-y-1">
                                         <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
                                         <span class="mr-1">{% trans "Monday to Friday" %}:</span>
-                                        <span class="font-medium text-accent-500">{{ site_settings.weekday_hours }}</span>
+                                        <span class="font-semibold text-primary-800">{{ site_settings.weekday_hours }}</span>
                                     </li>
-                                    <li class="flex items-center">
+                                    <li class="flex flex-wrap items-baseline gap-y-1">
                                         <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
                                         <span class="mr-1">{% trans "Saturday, Sunday and Holidays" %}:</span>
-                                        <span class="font-medium text-secondary-500">{{ site_settings.weekend_hours }}</span>
+                                        <span class="font-semibold text-primary-800">{{ site_settings.weekend_hours }}</span>
                                     </li>
                                 </ul>
                             </div>
@@ -101,25 +101,25 @@
                     </div>
                     
                     <!-- Contact Card -->
-                    <div class="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-300">
+                    <div class="ui-card">
                         <div class="flex items-start">
                             <span class="mr-4 mt-1 text-accent-500">{% include "icons/phone.html" with class="w-6 h-6" %}</span>
                             <div>
-                                <h3 class="text-xl font-bold text-primary-800 mb-3">{% trans "Contact Us" %}</h3>
+                                <h2 class="text-xl font-bold text-primary-800 mb-3">{% trans "Contact Us" %}</h2>
                                 <ul class="space-y-2 text-primary-600">
-                                    <li class="flex items-center">
+                                    <li class="flex flex-wrap items-baseline gap-y-1">
                                         <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <a href="tel:{{ site_settings.primary_phone_uri }}" class="hover:text-accent-500 transition-colors">{{ site_settings.primary_phone }}</a>
+                                        <a href="tel:{{ site_settings.primary_phone_uri }}" class="ui-link break-all">{{ site_settings.primary_phone }}</a>
                                     </li>
                                     {% if site_settings.secondary_phone %}
                                         <li class="flex items-center">
                                             <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                            <a href="tel:{{ site_settings.secondary_phone_uri }}" class="hover:text-accent-500 transition-colors">{{ site_settings.secondary_phone }}</a>
+                                            <a href="tel:{{ site_settings.secondary_phone_uri }}" class="ui-link break-all">{{ site_settings.secondary_phone }}</a>
                                         </li>
                                     {% endif %}
                                     <li class="flex items-center pt-2">
                                         <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <a href="mailto:{{ site_settings.public_email }}" class="hover:text-accent-500 transition-colors">{{ site_settings.public_email }}</a>
+                                        <a href="mailto:{{ site_settings.public_email }}" class="ui-link break-all">{{ site_settings.public_email }}</a>
                                     </li>
                                 </ul>
                             </div>

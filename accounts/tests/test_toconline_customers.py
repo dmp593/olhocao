@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 from django.test import TestCase
 
 from accounts.models import CustomerSyncStatus
@@ -74,3 +76,17 @@ class CustomerSynchronizationTests(TestCase):
         self.assertEqual(synchronized.toconline_customer_id, "existing-remote")
         self.assertEqual(client.created, [])
         self.assertEqual(client.updated, [])
+
+    def test_shared_contact_does_not_overwrite_another_taxpayer(self):
+        profile = create_account()
+        client = Mock()
+        client.find_customer.side_effect = [
+            None,
+            {"id": "other", "attributes": {"tax_registration_number": "999999990"}},
+        ]
+        with self.assertRaisesMessage(ValueError, "different tax number"):
+            synchronize_customer(profile, client=client)
+        client.update_customer.assert_not_called()
+        client.create_customer.assert_not_called()
+        profile.refresh_from_db()
+        self.assertEqual(profile.toconline_sync_status, CustomerSyncStatus.FAILED)

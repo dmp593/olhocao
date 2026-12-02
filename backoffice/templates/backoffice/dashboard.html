@@ -90,7 +90,7 @@
               {% if not stay.pet.is_medicated and not stay.pet.is_allergic and not stay.pet.has_notes %}<span class="text-primary-400">—</span>{% endif %}
             </div>
           </td>
-          <td><span class="ui-badge {% if stay.booking.status == 'paid' or stay.booking.status == 'complimentary' %}ui-badge-success{% elif stay.booking.status == 'cancelled' %}ui-badge-danger{% else %}ui-badge-warning{% endif %}">{{ stay.booking.get_status_display }}</span></td>
+          <td>{% include "hotel/partials/booking_status.html" with booking=stay.booking only %}</td>
           <td class="text-right"><a href="{% url 'hotel:booking_detail' stay.booking_id %}" class="ui-btn ui-btn-secondary">{% trans "Manage" %}</a></td>
         </tr>
         {% endfor %}

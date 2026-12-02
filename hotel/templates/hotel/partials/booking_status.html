@@ -1,0 +1,2 @@
+{% load i18n %}
+<span class="ui-badge {% if booking.status == 'paid' or booking.status == 'complimentary' %}ui-badge-success{% elif booking.status == 'pending' %}ui-badge-warning{% elif booking.status == 'payment_disputed' %}ui-badge-danger{% else %}ui-badge-neutral{% endif %}">{% if booking.status == 'cancelled' %}{% trans "Cancelled" context "hotel booking" %}{% elif booking.status == 'paid' %}{% trans "Paid" context "hotel booking" %}{% else %}{{ booking.get_status_display }}{% endif %}</span>

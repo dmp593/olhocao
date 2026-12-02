@@ -76,6 +76,14 @@ def _find_existing_customer(profile, *, client):
             continue
         customer = client.find_customer(**customer_filter)
         if customer:
+            attributes = customer.get("attributes") or customer
+            remote_tax = str(attributes.get("tax_registration_number") or "").strip()
+            local_tax = (profile.tax_number or "").strip()
+            if local_tax and remote_tax and local_tax.casefold() != remote_tax.casefold():
+                raise ValueError(
+                    "The matching TOConline contact has a different tax number. "
+                    "Review the customer association before synchronizing."
+                )
             return customer
     return None
 

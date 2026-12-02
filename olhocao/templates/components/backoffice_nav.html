@@ -2,7 +2,7 @@
 <nav class="fixed inset-x-0 top-0 z-[1001] h-20 border-b border-primary-200 bg-white/95 shadow-sm backdrop-blur" aria-label="{% trans 'Management navigation' %}">
   <div class="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
     <a href="{% url 'backoffice:dashboard' %}" class="flex shrink-0 items-center gap-3 font-serif text-xl font-bold text-primary-950" aria-label="Olhó Cão — {% trans 'Management overview' %}">
-      <img src="{% static 'olhocao_transparent.webp' %}" alt="" class="h-12 w-auto sm:h-14" data-theme-logo>
+      <img src="{% static 'olhocao_wordmark.webp' %}" width="533" height="327" alt="" class="h-12 w-auto sm:h-14" data-theme-logo>
       <span class="hidden lg:inline">{% trans "Management" %}</span>
     </a>
 
@@ -13,12 +13,12 @@
 
     <div id="management-navigation-menu" class="absolute inset-x-0 top-20 max-h-[calc(100vh-5rem)] overflow-y-auto border-b border-primary-200 bg-white p-4 shadow-xl xl:static xl:max-h-none xl:items-center xl:gap-1 xl:overflow-visible xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none" data-responsive-menu data-desktop-media="(min-width: 80rem)" data-open="false">
       <div class="flex flex-col gap-1 xl:flex-row xl:items-center">
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'hotel' or request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name == 'dashboard' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:dashboard' %}">{% trans "Hotel bookings" %}</a>
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':5' == 'users' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:users_list' %}">{% trans "Customers" %}</a>
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name == 'activities_dashboard' or request.resolver_match.url_name == 'activity_session_create' or request.resolver_match.url_name == 'activity_reservation_status' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:activities_dashboard' %}">{% trans "Daycare and training" %}</a>
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':12' == 'subscription' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:subscriptions' %}">{% trans "Subscriptions" %}</a>
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':7' == 'catalog' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:catalog' %}">{% trans "Catalog" %}</a>
-        <a class="ui-nav-link {% if request.resolver_match.namespace == 'discounts' %}ui-nav-link-active{% endif %}" href="{% url 'discounts:promotion_list' %}">{% trans "Discounts" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'hotel' or request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name == 'dashboard' %}aria-current="location"{% endif %} href="{% url 'backoffice:dashboard' %}">{% trans "Hotel bookings" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':5' == 'users' %}aria-current="location"{% endif %} href="{% url 'backoffice:users_list' %}">{% trans "Customers" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name == 'activities_dashboard' or request.resolver_match.url_name == 'activity_session_create' or request.resolver_match.url_name == 'activity_reservation_status' %}aria-current="location"{% endif %} href="{% url 'backoffice:activities_dashboard' %}">{% trans "Daycare and training" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':12' == 'subscription' %}aria-current="location"{% endif %} href="{% url 'backoffice:subscriptions' %}">{% trans "Subscriptions" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'backoffice' and request.resolver_match.url_name|slice:':7' == 'catalog' %}aria-current="location"{% endif %} href="{% url 'backoffice:catalog' %}">{% trans "Catalog" %}</a>
+        <a class="ui-nav-link" {% if request.resolver_match.namespace == 'discounts' %}aria-current="location"{% endif %} href="{% url 'discounts:promotion_list' %}">{% trans "Discounts" %}</a>
       </div>
 
       <div class="mt-3 flex flex-col gap-1 border-t border-primary-100 pt-3 xl:ml-2 xl:mt-0 xl:flex-row xl:items-center xl:border-0 xl:pt-0">
@@ -29,9 +29,9 @@
             {% include "icons/chevron_down.html" with class="size-4" %}
           </summary>
           <div class="ui-menu-panel mt-2 w-full xl:absolute xl:right-0 xl:w-64">
-            <a class="ui-nav-link w-full justify-start {% if request.resolver_match.url_name|slice:':12' == 'site_content' or request.resolver_match.url_name == 'site_settings' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:site_content' %}">{% include "icons/frame.html" with class="size-4" %}{% trans "Website content" %}</a>
-            <a class="ui-nav-link w-full justify-start {% if request.resolver_match.url_name == 'contacts_requests' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:contacts_requests' %}">{% include "icons/chat_bubble_bottom_center_text.html" with class="size-4" %}{% trans "Contact requests" %}</a>
-            <a class="ui-nav-link w-full justify-start {% if request.resolver_match.url_name|slice:':14' == 'legal_document' %}ui-nav-link-active{% endif %}" href="{% url 'backoffice:legal_documents' %}">{% include "icons/license.html" with class="size-4" %}{% trans "Legal documents" %}</a>
+            <a class="ui-nav-link w-full justify-start" {% if request.resolver_match.url_name|slice:':12' == 'site_content' or request.resolver_match.url_name == 'site_settings' %}aria-current="location"{% endif %} href="{% url 'backoffice:site_content' %}">{% include "icons/frame.html" with class="size-4" %}{% trans "Website content" %}</a>
+            <a class="ui-nav-link w-full justify-start" {% if request.resolver_match.url_name == 'contacts_requests' %}aria-current="location"{% endif %} href="{% url 'backoffice:contacts_requests' %}">{% include "icons/chat_bubble_bottom_center_text.html" with class="size-4" %}{% trans "Contact requests" %}</a>
+            <a class="ui-nav-link w-full justify-start" {% if request.resolver_match.url_name|slice:':14' == 'legal_document' %}aria-current="location"{% endif %} href="{% url 'backoffice:legal_documents' %}">{% include "icons/license.html" with class="size-4" %}{% trans "Legal documents" %}</a>
           </div>
         </details>
 

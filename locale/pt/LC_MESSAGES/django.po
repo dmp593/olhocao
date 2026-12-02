@@ -8991,3 +8991,30 @@ msgstr "O seu nome de utilizador, caso se tenha esquecido: %(user.get_username)s
 
 #~ msgid "Choose photos or videos to upload"
 #~ msgstr "Escolher fotografias ou vídeos para carregar"
+
+#: olhocao/templates/base.html
+msgid "Skip to main content"
+msgstr "Saltar para o conteúdo principal"
+
+#: hotel/templates/hotel/partials/booking_status.html
+msgctxt "hotel booking"
+msgid "Cancelled"
+msgstr "Cancelada"
+
+#: hotel/templates/hotel/partials/booking_status.html
+msgctxt "hotel booking"
+msgid "Paid"
+msgstr "Paga"
+
+#: accounts/templates/accounts/dashboard.html
+msgctxt "hotel bookings"
+msgid "View all"
+msgstr "Ver todas"
+
+#: olhocao/templates/components/slider.html
+msgid "Pause automatic slide rotation"
+msgstr "Pausar a rotação automática dos slides"
+
+#: olhocao/templates/components/slider.html
+msgid "Resume automatic slide rotation"
+msgstr "Retomar a rotação automática dos slides"

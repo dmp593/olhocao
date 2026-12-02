@@ -379,12 +379,7 @@ class Migration(migrations.Migration):
             options={
                 "verbose_name": "Website settings",
                 "verbose_name_plural": "Website settings",
-                "constraints": [
-                    models.CheckConstraint(
-                        condition=models.Q(("id", 1)),
-                        name="frontoffice_has_one_site_settings_row",
-                    )
-                ],
+                # Applied after replacing the auto-increment key in migration 0007.
             },
         ),
         migrations.CreateModel(

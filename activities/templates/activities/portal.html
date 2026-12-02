@@ -10,7 +10,7 @@
 
   <div class="mt-10 grid gap-6 lg:grid-cols-2">
     {% for entitlement in entitlements %}
-      <article class="ui-card">
+      <article class="ui-card" id="plan-{{ entitlement.pk }}">
         <div class="flex items-start justify-between gap-3">
           <div>
             <p class="ui-kicker">{{ entitlement.pet.name }}</p>

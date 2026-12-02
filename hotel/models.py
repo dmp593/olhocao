@@ -11,7 +11,7 @@ from django.utils.translation import gettext_lazy as _
 
 from accounts.models import CustomerProfile
 from discounts.models import DiscountSnapshotMixin
-from olhocao.models import ImmutableFinancialRecord
+from olhocao.models import ImmutableFinancialRecord, unique_when
 from pets.models import Pet
 
 
@@ -137,6 +137,8 @@ class CatalogItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    has_item_code = unique_when(~models.Q(item_code=""))
+
     class Meta:
         ordering = ("family_name", "name", "id")
         constraints = [
@@ -149,8 +151,7 @@ class CatalogItem(models.Model):
                 name="catalog_price_is_not_negative",
             ),
             models.UniqueConstraint(
-                fields=("toconline_type", "item_code"),
-                condition=~models.Q(item_code=""),
+                fields=("toconline_type", "item_code", "has_item_code"),
                 name="unique_catalog_item_code_per_type",
             ),
         ]
@@ -496,6 +497,8 @@ class PaymentAttempt(ImmutableFinancialRecord):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    pending_payment_key = unique_when(models.Q(status=PaymentStatus.PENDING))
+
     class Meta:
         ordering = ("-created_at", "-id")
         indexes = [
@@ -506,8 +509,7 @@ class PaymentAttempt(ImmutableFinancialRecord):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=("booking",),
-                condition=models.Q(status=PaymentStatus.PENDING),
+                fields=("booking", "pending_payment_key"),
                 name="one_pending_payment_per_booking",
             ),
             models.CheckConstraint(

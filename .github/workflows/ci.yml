@@ -10,6 +10,17 @@ permissions:
 jobs:
   application:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: ci-test-only
+          MARIADB_DATABASE: olhocao_ci
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     env:
       DEBUG: "off"
       SECRET_KEY: ci-only-secret-key-with-more-than-fifty-characters-and-high-entropy-9x7
@@ -70,10 +81,21 @@ jobs:
           poetry run python manage.py makemigrations --check --dry-run
           poetry run python manage.py collectstatic --clear --noinput
 
+      - name: Compile Portuguese translations
+        run: |
+          sudo apt-get install -y gettext
+          msgfmt --check locale/pt/LC_MESSAGES/django.po -o locale/pt/LC_MESSAGES/django.mo
+
       - name: Test
         env:
           SECURE_SSL_REDIRECT: "off"
         run: poetry run python manage.py test
+
+      - name: Test MariaDB migrations and application
+        env:
+          SECURE_SSL_REDIRECT: "off"
+          DATABASE_URL: mysql://root:ci-test-only@127.0.0.1:${{ job.services.mariadb.ports[3306] }}/olhocao_ci
+        run: poetry run python manage.py test --noinput
 
       - name: Install browser
         run: npx playwright install --with-deps chromium

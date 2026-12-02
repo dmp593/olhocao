@@ -30,6 +30,8 @@ class TocOnlineGateway:
         return _single_resource(response)
 
     def create_customer(self, **attributes):
+        if attributes.get("mobile_number") == "":
+            attributes.pop("mobile_number")
         response = self.transport.resources.company.create_customer(attributes=attributes)
         return _required_resource(response, "customer creation")
 
@@ -87,14 +89,19 @@ class TocOnlineGateway:
                 }
             )
         else:
-            response = self.transport.resources.catalog.create_product(
-                body={
+            # The SDK's generated request schema coerces item_code to a float.
+            # Send the site's alphanumeric fiscal identifier unchanged.
+            response = self.transport._request(
+                "POST",
+                self.transport._api_url("products"),
+                headers={"Content-Type": "application/vnd.api+json"},
+                json={
                     "data": {
                         "type": resource_type,
                         "attributes": item_attributes,
                     }
-                }
-            )
+                },
+            ).json()
         return _required_created_resource(response, "catalog item creation")
 
     def find_sales_document(self, *, external_reference):
@@ -114,7 +121,9 @@ class TocOnlineGateway:
         return _required_resource(response, "sales document creation")
 
     def download_sales_document(self, document_id):
-        response = self.transport.api.documents.get_sales_document_print_url(str(document_id))
+        response = self.transport.api.documents.get_sales_document_print_url(
+            str(document_id), params={"filter[type]": "Document", "filter[copies]": 1}
+        )
         payload = _as_mapping(response)
         try:
             url_parts = payload["data"]["attributes"]["url"]
@@ -210,7 +219,7 @@ def _safe_document_url(url_parts):
 
     if scheme != "https" or not host.endswith(".toconline.pt"):
         raise TocOnlineGatewayError("TOConline returned an untrusted printable URL.")
-    if not path.startswith("/public-file/"):
+    if not path.startswith(("/public-file/", "/downloads/")):
         raise TocOnlineGatewayError("TOConline returned an invalid printable path.")
     if port not in (None, 443, 443.0, "443"):
         raise TocOnlineGatewayError("TOConline returned an unsupported printable URL port.")

@@ -24,17 +24,17 @@
                 <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {% for stay in stays %}
                     <div class="relative">
-                        <input type="radio" name="offer_id" id="stay-{{ stay.id }}" value="{{ stay.id }}" class="absolute opacity-0 peer" {% if forloop.first %}checked{% endif %}>
+                        <input type="radio" name="offer_id" id="stay-{{ stay.id }}" value="{{ stay.id }}" class="ui-checkbox absolute start-4 top-5 z-10" {% if forloop.first %}checked{% endif %}>
                         <label for="stay-{{ stay.id }}" 
-                               class="block p-4 border-2 border-primary-200 rounded-lg cursor-pointer transition-all duration-200 peer-checked:border-accent-500 peer-checked:ring-2 peer-checked:ring-accent-200 peer-checked:bg-accent-50 h-full">
-                            <div class="flex justify-between items-start mb-2">
-                                <h3 class="text-lg font-bold text-primary-800">{{ stay.name }}</h3>
+                               class="ui-choice-card">
+                            <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2 ps-7">
+                                <strong class="text-lg text-primary-800">{{ stay.name }}</strong>
                                 <span class="bg-accent-100 text-accent-800 text-lg font-bold px-3 py-1 rounded-full">
                                     {{ stay.catalog_item.unit_price_eur|floatformat:2 }} {{ stay.catalog_item.currency }}
                                 </span>
                             </div>
                             <img src="{{ stay.image_url }}" alt="{{ stay.image_alt|default:stay.name }}" loading="lazy" class="w-full h-40 object-cover rounded-lg">
-                            <p class="text-primary-600 text-sm">{% trans "Per day" %}</p>
+                            <p class="mt-2 text-sm text-primary-600">{% trans "Per day" %}</p>
                         </label>
                     </div>
                     {% endfor %}
@@ -59,10 +59,10 @@
                     {% for pet in pets %}
                     <div class="relative">
                         <input type="checkbox" name="pet_ids" id="pet-{{ pet.id }}" value="{{ pet.id }}"
-                            class="peer sr-only">
+                            class="ui-checkbox absolute start-4 top-5 z-10">
                         <label for="pet-{{ pet.id }}"
-                            class="block p-4 border-2 border-primary-200 rounded-lg cursor-pointer transition-all duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-500 peer-focus-visible:ring-offset-2 peer-checked:border-accent-500 peer-checked:ring-2 peer-checked:ring-accent-200 peer-checked:bg-accent-50 h-full">
-                            {% include "ui/pet_identity.html" with pet=pet only %}
+                            class="ui-choice-card">
+                            <div class="ps-7">{% include "ui/pet_identity.html" with pet=pet only %}</div>
                         </label>
                     </div>
                     {% endfor %}

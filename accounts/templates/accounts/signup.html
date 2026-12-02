@@ -18,7 +18,7 @@
     </form>
     <footer class="border-t border-primary-200 bg-primary-50 px-6 py-4 text-center text-sm text-primary-700">
       {% trans "Already have an account?" %}
-      <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="font-bold text-secondary-700 hover:underline">{% trans "Sign in" %}</a>
+      <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="ui-link">{% trans "Sign in" %}</a>
     </footer>
   </div>
 {% endblock %}

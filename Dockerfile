@@ -7,6 +7,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         build-essential \
+        gettext \
         default-libmysqlclient-dev \
         pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -15,6 +16,8 @@ WORKDIR /app
 RUN pip install --no-cache-dir poetry==2.4.1
 COPY pyproject.toml poetry.lock ./
 RUN poetry install --only main --no-root
+COPY locale/pt/LC_MESSAGES/django.po /tmp/django.po
+RUN msgfmt --check /tmp/django.po -o /tmp/django.mo
 
 
 FROM python:3.13-slim AS runtime
@@ -35,6 +38,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --chown=olhocao:olhocao . .
+COPY --from=builder /tmp/django.mo /app/locale/pt/LC_MESSAGES/django.mo
 
 # The media directory is excluded from the build context and mounted as a
 # persistent volume at runtime. Creating it here preserves non-root ownership

@@ -90,6 +90,7 @@ class ManagedImageMixin(models.Model):
 class SiteSettings(models.Model):
     """The single editable set of public contact and section copy."""
 
+    id = models.BigIntegerField(primary_key=True, default=1, editable=False)
     company_name = models.CharField(max_length=120, default="Olhó Cão")
     public_email = models.EmailField(default="olhocao@olhocao.pt")
     primary_phone = models.CharField(max_length=32, default="916 749 407")

@@ -18,7 +18,7 @@ from catalog.models import (
 )
 from discounts.models import DiscountSnapshotMixin
 from hotel.models import BookingDocumentStatus
-from olhocao.models import ImmutableFinancialRecord
+from olhocao.models import ImmutableFinancialRecord, unique_when
 from pets.models import Pet
 
 
@@ -276,6 +276,17 @@ class ServiceEntitlement(DiscountSnapshotMixin, ImmutableFinancialRecord):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    pending_purchase_key = unique_when(models.Q(status=EntitlementStatus.PENDING))
+
+    open_subscription_key = unique_when(
+        models.Q(
+            offering_mode_snapshot=OfferingMode.SUBSCRIPTION,
+            status__in=SUBSCRIPTION_EXCLUSIVE_STATUSES,
+        )
+    )
+
+    open_add_on_key = unique_when(models.Q(status__in=SUBSCRIPTION_EXCLUSIVE_STATUSES))
+
     class Meta:
         ordering = ("-created_at", "-id")
         indexes = [
@@ -283,24 +294,15 @@ class ServiceEntitlement(DiscountSnapshotMixin, ImmutableFinancialRecord):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=("customer", "pet", "offering"),
-                condition=models.Q(status=EntitlementStatus.PENDING),
+                fields=("customer", "pet", "offering", "pending_purchase_key"),
                 name="one_pending_activity_purchase",
             ),
             models.UniqueConstraint(
-                fields=("customer", "pet", "catalog_type_reference"),
-                condition=models.Q(
-                    offering_mode_snapshot=OfferingMode.SUBSCRIPTION,
-                    status__in=SUBSCRIPTION_EXCLUSIVE_STATUSES,
-                ),
+                fields=("customer", "pet", "catalog_type_reference", "open_subscription_key"),
                 name="one_open_subscription_per_activity",
             ),
             models.UniqueConstraint(
-                fields=("source_activity_reservation", "offering"),
-                condition=models.Q(
-                    source_activity_reservation__isnull=False,
-                    status__in=SUBSCRIPTION_EXCLUSIVE_STATUSES,
-                ),
+                fields=("source_activity_reservation", "offering", "open_add_on_key"),
                 name="one_open_add_on_per_activity_reservation",
             ),
         ]
@@ -701,7 +703,6 @@ class ActivitySession(models.Model):
             ),
             models.UniqueConstraint(
                 fields=("source_series", "starts_at"),
-                condition=models.Q(source_series__isnull=False),
                 name="unique_materialized_activity_session",
             ),
         ]
@@ -806,12 +807,13 @@ class ActivityReservation(models.Model):
     cancellation_reason = models.CharField(max_length=500, blank=True)
     cancellation_policy_overridden = models.BooleanField(default=False)
 
+    reserved_place_key = unique_when(models.Q(status__in=RESERVED_PLACE_STATUSES))
+
     class Meta:
         ordering = ("session__starts_at", "id")
         constraints = [
             models.UniqueConstraint(
-                fields=("session", "pet"),
-                condition=models.Q(status__in=RESERVED_PLACE_STATUSES),
+                fields=("session", "pet", "reserved_place_key"),
                 name="one_active_activity_reservation_per_pet",
             )
         ]
@@ -955,7 +957,6 @@ class ServiceFulfilment(models.Model):
             ),
             models.UniqueConstraint(
                 fields=("booking_service", "source_unit_number"),
-                condition=models.Q(booking_service__isnull=False),
                 name="unique_fulfilment_unit_per_booking_service",
             ),
             models.CheckConstraint(
