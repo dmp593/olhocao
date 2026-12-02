@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "skills": {
+    "accessibility-audit": {
+      "source": "AccessLint/skills",
+      "commit": "2e9d7336678302d0bc08848e92542560295b34d3",
+      "sourceType": "github",
+      "skillPath": "plugins/accesslint/skills/accessibility-audit/SKILL.md",
+      "computedHash": "9664edf4d5c7b9ac7e416d1e198bebefb7565cbb0e3869d6c10df6d610fd026a"
+    },
+    "accessibility-diff": {
+      "source": "AccessLint/skills",
+      "commit": "2e9d7336678302d0bc08848e92542560295b34d3",
+      "sourceType": "github",
+      "skillPath": "plugins/accesslint/skills/accessibility-diff/SKILL.md",
+      "computedHash": "ff2cc6767f7f9288018f2b4a5f6dbc374f571f00c2a10fbe1c291a0738a02917"
+    },
+    "accessibility-fix": {
+      "source": "AccessLint/skills",
+      "commit": "2e9d7336678302d0bc08848e92542560295b34d3",
+      "sourceType": "github",
+      "skillPath": "plugins/accesslint/skills/accessibility-fix/SKILL.md",
+      "computedHash": "4b3435a1e6eaf7a4e6b7497d45831e0d4c338591bd980bfa48cc1597b522fa39"
+    },
+    "accessibility-inspect": {
+      "source": "AccessLint/skills",
+      "commit": "2e9d7336678302d0bc08848e92542560295b34d3",
+      "sourceType": "github",
+      "skillPath": "plugins/accesslint/skills/accessibility-inspect/SKILL.md",
+      "computedHash": "c63f0b5e064c81de58eedc01ddac05456212f7d3e2658409f81bb4d949734f98"
+    },
+    "accessibility-scan": {
+      "source": "AccessLint/skills",
+      "commit": "2e9d7336678302d0bc08848e92542560295b34d3",
+      "sourceType": "github",
+      "skillPath": "plugins/accesslint/skills/accessibility-scan/SKILL.md",
+      "computedHash": "f548cbfd3a0032758cc30605d4ba1485d0ee41ea4d98374c35311ed702409bde"
+    },
+    "daisyui": {
+      "source": "saadeghi/daisyui",
+      "commit": "42c76795161d81b723988e5b7848c07697abbce0",
+      "sourceType": "github",
+      "skillPath": "skills/daisyui/SKILL.md",
+      "computedHash": "1585d0a690f9507ed11b0e744b56b6fdbccd8e11ae192e0b1f71814cc312c687"
+    },
+    "frontend-design": {
+      "source": "anthropics/skills",
+      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
+      "sourceType": "github",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c"
+    },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "commit": "2fc5e1459efbbf06d92c7306517c286bf12490cf",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "ba5494cb853df34dc3284176083f954829717c42474107d5d01934b2f43930b4"
+    },
+    "oil-ui": {
+      "source": "oil-oil/oil-ui",
+      "commit": "82464b1ef8ff41808497642dba5342852ced70ae",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "30f74d55777a791be13121c3c6b398ccea6c0a794c51b0d4e6a9fb105e2cabcf"
+    },
+    "playwright-skill": {
+      "source": "lackeyjb/playwright-skill",
+      "commit": "dd47a6a023e249eb1b36e9e943eab89d0900865d",
+      "sourceType": "github",
+      "skillPath": "skills/playwright-skill/SKILL.md",
+      "computedHash": "11a5e9fbfdb24afdd7f7a682711f68a9caa6be91b70d8531e578fdce438e0fad"
+    },
+    "typeui-fundamentals": {
+      "source": "bergside/typeui",
+      "commit": "efc5f21dff38692e4eaffc304fed465d7cb531e8",
+      "sourceType": "github",
+      "skillPath": "skills/fundamentals/SKILL.md",
+      "computedHash": "bc61f22898f1c61de3a2a710433ecd73ff72614607d0b87e30dab23e3f714178"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "11ca2b3bdd555649f278ee348c32a9302b24dcf1",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "computedHash": "e960cc1c18fed7c3a88e4c2129157e35939e5e039b44b1e8d6b333fafa7653bb"
+    }
+  }
+}
