@@ -1,4 +1,4 @@
-FROM python:3.13-slim AS builder
+FROM python:3.15-slim AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     POETRY_NO_INTERACTION=1 \
@@ -20,7 +20,7 @@ COPY locale/pt/LC_MESSAGES/django.po /tmp/django.po
 RUN msgfmt --check /tmp/django.po -o /tmp/django.mo
 
 
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
