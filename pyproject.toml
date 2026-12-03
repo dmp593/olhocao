@@ -31,7 +31,8 @@ dev = [
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-exclude = ["*/migrations/*"]
+# static/ contains collected assets, including machine-specific symlinks.
+exclude = ["*/migrations/*", "static"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
