@@ -9018,3 +9018,31 @@ msgstr "Pausar a rotação automática dos slides"
 #: olhocao/templates/components/slider.html
 msgid "Resume automatic slide rotation"
 msgstr "Retomar a rotação automática dos slides"
+
+#: backoffice/calendar_forms.py
+msgid "End date"
+msgstr "Data de fim"
+
+#: backoffice/calendar_forms.py
+msgid "Start time"
+msgstr "Hora de início"
+
+#: backoffice/calendar_forms.py
+msgid "End time"
+msgstr "Hora de fim"
+
+#: backoffice/calendar_forms.py
+msgid "Schedule capacity"
+msgstr "Capacidade do horário"
+
+#: backoffice/calendar_forms.py
+msgid "Eligible levels"
+msgstr "Níveis elegíveis"
+
+#: backoffice/calendar_forms.py
+msgid "Skip closed days"
+msgstr "Ignorar dias de encerramento"
+
+#: backoffice/calendar_forms.py
+msgid "Select a service"
+msgstr "Selecione um serviço"

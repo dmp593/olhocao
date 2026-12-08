@@ -70,6 +70,20 @@ class SessionSeriesForm(forms.ModelForm):
             "notes",
             "is_active",
         )
+        labels = {
+            "catalog_type": _("Service"),
+            "title": _("Title"),
+            "starts_on": _("Start date"),
+            "ends_on": _("End date"),
+            "starts_at_time": _("Start time"),
+            "ends_at_time": _("End time"),
+            "capacity_override": _("Schedule capacity"),
+            "eligible_levels": _("Eligible levels"),
+            "trainers": _("Trainers"),
+            "skip_closed_days": _("Skip closed days"),
+            "notes": _("Notes"),
+            "is_active": _("Active"),
+        }
         widgets = {
             "starts_on": forms.DateInput(attrs={"type": "date"}),
             "ends_on": forms.DateInput(attrs={"type": "date"}),
@@ -85,6 +99,7 @@ class SessionSeriesForm(forms.ModelForm):
             is_active=True,
         )
         self.fields["catalog_type"].queryset = scheduled_types
+        self.fields["catalog_type"].empty_label = _("Select a service")
         self.fields["eligible_levels"].queryset = CatalogLevel.objects.filter(
             catalog_type__in=scheduled_types,
             is_active=True,

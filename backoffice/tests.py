@@ -60,6 +60,31 @@ from hotel.models import (
 from hotel.tests.factories import create_account, create_booking, create_catalog_item, create_pet
 
 
+class SessionSeriesValidationTests(TestCase):
+    def test_missing_service_renders_form_with_validation_error(self):
+        staff = get_user_model().objects.create_user(username="manager", is_staff=True)
+        self.client.force_login(staff)
+
+        response = self.client.post(
+            reverse("backoffice:session_series_create"),
+            {
+                "title": "Morning schedule",
+                "starts_on": "2027-01-04",
+                "ends_on": "2027-01-11",
+                "weekdays": ["1"],
+                "starts_at_time": "09:00",
+                "ends_at_time": "10:00",
+                "skip_closed_days": "on",
+                "is_active": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFormError(response.context["form"], "catalog_type", "This field is required.")
+        self.assertNotIn("capacity_override", response.context["form"].errors)
+        self.assertContains(response, 'name="title" value="Morning schedule"', html=False)
+
+
 @override_settings(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     PUBLIC_BASE_URL="https://www.olhocao.pt",

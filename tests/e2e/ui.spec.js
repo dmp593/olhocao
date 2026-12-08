@@ -860,3 +860,77 @@ test("home carousel text remains legible in both themes", async ({ page }) => {
     }
   }
 });
+
+test("weekly schedules keep Portuguese weekdays usable and preserve selections", async ({ page }) => {
+  await login(page, administratorCredentials);
+  await page.context().addCookies([{ name: "django_language", value: "pt", url: "http://127.0.0.1:8765" }]);
+  await page.goto("/backoffice/activities/schedules/create/");
+
+  const portugueseLabels = [
+    "Serviço", "Título", "Data de início", "Data de fim", "Hora de início", "Hora de fim",
+    "Capacidade do horário", "Níveis elegíveis", "Treinadores", "Ignorar dias de encerramento",
+    "Notas", "Ativo",
+  ];
+  for (const label of portugueseLabels) {
+    await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+  }
+  await expect(page.locator('select[name="catalog_type"] option').first()).toHaveText(
+    "Selecione um serviço",
+  );
+  const weekdays = page.locator('input[name="weekdays"]');
+  const labels = page.locator('label').filter({ has: weekdays });
+  await expect(weekdays).toHaveCount(7);
+  await expect(labels).toHaveText([
+    "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo",
+  ]);
+
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await labels.evaluateAll((elements) => {
+      const boxes = elements.map((element) => element.getBoundingClientRect());
+      const neighbors = [...document.querySelectorAll('input[name="starts_at_time"], input[name="ends_at_time"]')]
+        .map((element) => element.getBoundingClientRect());
+      const separate = (a, b) =>
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      return boxes.every((box, index) => box.width >= 44 && box.height >= 44 &&
+        boxes.slice(index + 1).every((other) => separate(box, other)) &&
+        neighbors.every((other) => separate(box, other)));
+    });
+    expect(layout, `weekday targets overlap at ${width}px`).toBe(true);
+    const noOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+    );
+    expect(noOverflow).toBe(true);
+  }
+
+  await weekdays.nth(0).check();
+  await weekdays.nth(2).focus();
+  await page.keyboard.press("Space");
+  await weekdays.nth(6).check();
+  await expect(weekdays.nth(2)).toBeChecked();
+  await page.locator('select[name="catalog_type"]').selectOption({ label: "ATL E2E" });
+  await page.locator('input[name="title"]').fill("Horário E2E");
+  await page.locator('input[name="starts_on"]').fill("2027-01-11");
+  await page.locator('input[name="ends_on"]').fill("2027-01-10");
+  await page.locator('input[name="starts_at_time"]').fill("09:00");
+  await page.locator('input[name="ends_at_time"]').fill("10:00");
+  await page.locator('input[name="capacity_override"]').fill("5");
+  await page.getByRole("button", { name: "Guardar horário" }).click();
+  await expect(page.locator('.ui-error').first()).toBeVisible();
+  for (const index of [0, 2, 6]) await expect(weekdays.nth(index)).toBeChecked();
+  await page.locator('input[name="ends_on"]').fill("2027-01-17");
+  await page.getByRole("button", { name: "Guardar horário" }).click();
+  await expect(page).toHaveURL("/backoffice/activities/schedules/");
+  await page.locator("article", { hasText: "Horário E2E" }).getByRole("link", { name: /Editar|Edit/ }).click();
+  for (const index of [0, 2, 6]) await expect(weekdays.nth(index)).toBeChecked();
+  await expect(page.locator('input[name="starts_on"]')).toHaveValue("2027-01-11");
+  await expect(page.locator('input[name="ends_on"]')).toHaveValue("2027-01-17");
+  await expect(page.locator('input[name="starts_at_time"]')).toHaveValue(/^09:00(?::00)?$/);
+  await expect(page.locator('input[name="ends_at_time"]')).toHaveValue(/^10:00(?::00)?$/);
+  await weekdays.nth(2).uncheck();
+  await weekdays.nth(4).check();
+  await page.getByRole("button", { name: "Guardar horário" }).click();
+  await page.locator("article", { hasText: "Horário E2E" }).getByRole("link", { name: /Editar|Edit/ }).click();
+  for (const index of [0, 4, 6]) await expect(weekdays.nth(index)).toBeChecked();
+  await expect(weekdays.nth(2)).not.toBeChecked();
+});

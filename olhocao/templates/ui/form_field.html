@@ -6,9 +6,9 @@
       <span>{{ field.label }}</span>
     </label>
   {% elif field.widget_type == "checkboxselectmultiple" %}
-    <fieldset{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+    <fieldset class="min-w-0"{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
       <legend class="ui-label">{{ field.label }}</legend>
-      <div class="ui-checkbox-list">{{ field|add_class:"ui-checkbox" }}</div>
+      <div class="ui-checkbox-list">{{ field }}</div>
     </fieldset>
   {% else %}
     <label for="{{ field.id_for_label }}" class="ui-label">{{ field.label }}</label>

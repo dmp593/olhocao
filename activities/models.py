@@ -585,7 +585,7 @@ class SessionSeries(models.Model):
             errors["weekdays"] = _("Choose at least one valid weekday.")
         if len(set(weekdays)) != len(weekdays):
             errors["weekdays"] = _("Each weekday can only be selected once.")
-        if not self.effective_capacity:
+        if self.catalog_type_id and not self.effective_capacity:
             errors["capacity_override"] = _("Configure a capacity for this schedule.")
         if errors:
             raise ValidationError(errors)
