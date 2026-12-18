@@ -1,16 +1,11 @@
-{% extends "layouts/patterned.html" %}
+{% extends request.user.is_staff|yesno:"layouts/backoffice.html,layouts/patterned.html" %}
 
-{% block navigation %}
-  {% if request.user.is_staff %}
-    {% include "components/backoffice_nav.html" %}
-  {% else %}
-    {% include "components/navbar.html" %}
-  {% endif %}
-{% endblock %}
-
-{% block patterned_content %}
+{% block section_navigation %}
   {% if request.user.is_authenticated and not request.user.is_staff %}
     {% include "components/customer_portal_nav.html" %}
   {% endif %}
-  {% block portal_content %}{% endblock %}
+{% endblock %}
+
+{% block shared_content %}
+  {% block page_content %}{% block portal_content %}{% endblock %}{% endblock %}
 {% endblock %}

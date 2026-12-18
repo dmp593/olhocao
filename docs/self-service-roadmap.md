@@ -7,12 +7,14 @@ alterações ao código para tarefas editoriais ou operacionais normais. Essa
 autonomia não pode permitir quebrar o design, contornar regras financeiras ou
 reescrever o histórico de uma transação.
 
-Este documento é um plano, não uma lista de funcionalidades já entregues. Cada
-fase deve ser implementada e validada isoladamente antes de iniciar a seguinte.
+Este plano descreve melhorias futuras. A secção seguinte identifica as funções
+já disponíveis. Cada fase deve ser implementada e validada isoladamente antes
+de iniciar a seguinte.
 
 ## O que já existe
 
-`Gestão > Mais > Conteúdo do site` já permite editar, em português e inglês:
+A equipa usa **Gestão → Site público** para editar conteúdos em português e
+inglês.
 
 - carrosséis, imagens, textos e ações;
 - cartões de serviços da página inicial;
@@ -56,7 +58,7 @@ controlo.
 - histórico de revisões com comparação e reposição de uma versão anterior;
 - publicação e retirada de publicação agendadas;
 - biblioteca de imagens reutilizáveis, pesquisa, texto alternativo obrigatório,
-  ponto focal e variantes WebP responsivas;
+  ponto focal e um único ficheiro WebP por imagem estática;
 - proteção contra apagar uma imagem ainda utilizada;
 - perfis `Editor de conteúdo` e `Publicador`, além do gestor;
 - registo de auditoria pesquisável.

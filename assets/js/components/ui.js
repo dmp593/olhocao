@@ -94,3 +94,27 @@ document.addEventListener("click", (event) => {
     if (!inside) event.target.close();
   }
 });
+
+// A server-rendered summary is also useful without JavaScript; focus it on reload.
+const errorFocus = [...document.querySelectorAll("[data-error-focus]")]
+  .find((summary) => !summary.closest("[hidden], [inert]")) ||
+  ((!window.location.hash || document.querySelector("[data-focus-error-messages]")) &&
+    document.querySelector("#messages-container [data-error-message]"));
+if (errorFocus) {
+  errorFocus.focus();
+} else if (!window.location.hash && document.body.classList.contains("management-shell")) {
+  for (const field of document.querySelectorAll('main form[method="post" i] [aria-invalid="true"]')) {
+    if (field.matches(':disabled, input[type="hidden"]') || field.closest("[hidden], [inert]")) continue;
+
+    const closedDisclosures = [];
+    for (let ancestor = field.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.matches("details:not([open])")) closedDisclosures.push(ancestor);
+    }
+    closedDisclosures.forEach((disclosure) => { disclosure.open = true; });
+    if (field.getClientRects().length && getComputedStyle(field).visibility === "visible") {
+      field.focus();
+      if (document.activeElement === field) break;
+    }
+    closedDisclosures.forEach((disclosure) => { disclosure.open = false; });
+  }
+}

@@ -1,12 +1,12 @@
-<header class="mx-auto mb-12 max-w-3xl text-center sm:mb-16">
+<header class="{% if compact %}mb-8{% else %}mx-auto mb-12 max-w-3xl text-center sm:mb-16{% endif %}">
   {% if eyebrow %}<p class="ui-kicker">{{ eyebrow }}</p>{% endif %}
-  <div class="flex items-center justify-center gap-3">
+  <div class="flex items-center gap-3{% if not compact %} justify-center{% endif %}">
     {% if icon %}
       <span class="hidden text-accent-600 sm:block">
         {% include icon with class="size-9" %}
       </span>
     {% endif %}
-    <h1 class="font-serif text-4xl font-bold leading-tight text-primary-950 md:text-5xl">{{ title }}</h1>
+    <h1 class="min-w-0 break-words {% if compact %}ui-title{% else %}font-serif text-4xl font-bold leading-tight text-primary-950 md:text-5xl{% endif %}">{{ title }}</h1>
   </div>
-  {% if subtitle %}<p class="mt-4 text-lg leading-8 text-primary-600 sm:text-xl">{{ subtitle }}</p>{% endif %}
+  {% if subtitle %}<p class="{% if compact %}ui-subtitle{% else %}mt-4 text-lg leading-8 text-primary-600 sm:text-xl{% endif %}">{{ subtitle }}</p>{% endif %}
 </header>

@@ -1,0 +1,11 @@
+<p class="ui-alert ui-alert-info mx-auto {{ width_class }} mb-4 text-sm" data-demo-payment-notice>
+  {% if request.LANGUAGE_CODE == "pt" %}
+    <strong>Demo local.</strong>
+    {% if retry %}Podes consultar o estado da reserva.{% else %}Podes rever preços e descontos.{% endif %}
+    O pagamento está desligado.
+  {% else %}
+    <strong>Local demo.</strong>
+    {% if retry %}You can review the booking status.{% else %}You can review prices and discounts.{% endif %}
+    Payments are disabled.
+  {% endif %}
+</p>

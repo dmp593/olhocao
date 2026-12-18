@@ -1,13 +1,56 @@
 from django import forms
-from django.db.models import Q
+from django.db.models import F, Q
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import CustomerProfile
 from catalog.models import AddOnAvailability, CatalogLevel, CatalogOffer, CatalogType
-from discounts.models import Promotion, SaleChannel
+from discounts.models import DiscountType, Promotion, SaleChannel, normalize_promotion_code
 from discounts.widgets import AsyncMultiSelectWidget
 from pets.models import Pet
+
+PROMOTION_CHANNELS = {
+    SaleChannel.DATE_RANGE: (_("Hotel stay"), _("Applies to eligible accommodation nights.")),
+    SaleChannel.ONE_OFF: (
+        _("Single purchase"),
+        _("For example, one day of daycare or one training session."),
+    ),
+    SaleChannel.PACK: (_("Pack"), _("Applies to the purchase of a bundle of visits.")),
+    SaleChannel.SUBSCRIPTION: (
+        _("Subscription"),
+        _("Applies to every billing cycle of the new contract, including renewals."),
+    ),
+    SaleChannel.ADD_ON: (
+        _("Add-on within a booking"),
+        _("Applies to the extra added to a reservation, such as a bath during a stay."),
+    ),
+}
+
+AUDIENCE_FIELDS = {"customers": "customers", "pets": "pets", "eligible_breeds": "breeds"}
+PROMOTION_CODE_IN_USE = _("This code is already in use. Choose a different code.")
+PROMOTION_VERSION_REQUIRED = _("Reload this discount before making changes.")
+
+
+def _catalog_or_audience_id(value):
+    try:
+        key = int(value)
+    except (TypeError, ValueError):
+        return None
+    return key if 0 < key < 2**63 else None
+
+
+class PromotionRelatedField(forms.ModelMultipleChoiceField):
+    def clean(self, value):
+        if isinstance(value, (list, tuple)):
+            for key in value:
+                if _catalog_or_audience_id(key) is None:
+                    raise forms.ValidationError(
+                        self.error_messages["invalid_pk_value"],
+                        code="invalid_pk_value",
+                        params={"pk": key},
+                    )
+        return super().clean(value)
 
 
 class PromotionForm(forms.ModelForm):
@@ -18,11 +61,22 @@ class PromotionForm(forms.ModelForm):
     catalog types, levels, prices or plans.
     """
 
+    discount_type = forms.ChoiceField(
+        choices=DiscountType.choices, initial=DiscountType.PERCENTAGE, label=_("Discount type")
+    )
+    expected_updated_at = forms.CharField(
+        max_length=40,
+        widget=forms.HiddenInput,
+        error_messages={"required": PROMOTION_VERSION_REQUIRED},
+    )
     eligible_sale_channels = forms.MultipleChoiceField(
-        choices=SaleChannel.choices,
-        label=_("Eligible purchase flows"),
-        help_text=_("Choose how an eligible price or plan is being purchased."),
+        choices=[(channel, label) for channel, (label, _) in PROMOTION_CHANNELS.items()],
+        label=_("Where can customers use it?"),
         widget=forms.CheckboxSelectMultiple(attrs={"class": "ui-checkbox"}),
+    )
+    max_redemptions = forms.IntegerField(required=False, min_value=1, label=_("Total usage limit"))
+    max_redemptions_per_customer = forms.IntegerField(
+        required=False, min_value=1, label=_("Usage limit per customer")
     )
     eligible_breeds = forms.Field(
         required=False,
@@ -36,6 +90,18 @@ class PromotionForm(forms.ModelForm):
 
     class Meta:
         model = Promotion
+        error_messages = {"code": {"unique": PROMOTION_CODE_IN_USE}}
+        field_classes = dict.fromkeys(
+            (
+                "catalog_types",
+                "catalog_levels",
+                "catalog_offers",
+                "host_catalog_types",
+                "customers",
+                "pets",
+            ),
+            PromotionRelatedField,
+        )
         fields = (
             "code",
             "name",
@@ -59,6 +125,10 @@ class PromotionForm(forms.ModelForm):
             "is_active",
         )
         widgets = {
+            "catalog_types": forms.CheckboxSelectMultiple,
+            "catalog_levels": forms.CheckboxSelectMultiple,
+            "catalog_offers": forms.CheckboxSelectMultiple,
+            "host_catalog_types": forms.CheckboxSelectMultiple,
             "customers": AsyncMultiSelectWidget,
             "pets": AsyncMultiSelectWidget,
             "starts_at": forms.DateTimeInput(
@@ -73,14 +143,14 @@ class PromotionForm(forms.ModelForm):
             "service_ends_on": forms.DateInput(attrs={"type": "date"}),
         }
         labels = {
-            "code": _("Code"),
-            "name": _("Internal name"),
+            "code": _("Promotion code"),
+            "name": _("Campaign name"),
             "discount_type": _("Discount type"),
             "value": _("Value"),
-            "catalog_types": _("Specific catalog types"),
+            "catalog_types": _("Services that receive the discount"),
             "catalog_levels": _("Specific levels"),
             "catalog_offers": _("Specific prices or plans"),
-            "host_catalog_types": _("Main services containing the optional service"),
+            "host_catalog_types": _("Main services for discounted add-ons"),
             "customers": _("Specific customers"),
             "pets": _("Specific dogs"),
             "starts_at": _("Code available from"),
@@ -90,17 +160,15 @@ class PromotionForm(forms.ModelForm):
             "minimum_eligible_amount_eur": _("Minimum eligible subtotal (€)"),
             "max_redemptions": _("Total usage limit"),
             "max_redemptions_per_customer": _("Usage limit per customer"),
-            "is_active": _("Active"),
+            "is_active": _("Available for new purchases"),
         }
         help_texts = {
             "code": _("Customers enter this code at checkout."),
-            "name": _("A clear description for the management team."),
-            "catalog_types": _("Leave empty to include every catalog type."),
+            "catalog_types": _("Leave blank to include all services in the selected channels."),
             "catalog_levels": _("Leave empty to include every level."),
             "catalog_offers": _("Leave empty to include every matching price or plan."),
             "host_catalog_types": _(
-                "Only applies to the optional-service purchase flow. Choose the main services "
-                "where the discounted optional service must have been added; leave empty for all."
+                "For example, discount a bath only when added to a hotel stay."
             ),
             "customers": _(
                 "Leave empty to include every customer. Search results are loaded in pages."
@@ -117,17 +185,21 @@ class PromotionForm(forms.ModelForm):
             "minimum_eligible_amount_eur": _(
                 "Calculated only from the items that match this promotion, before discount."
             ),
-            "max_redemptions": _("Leave empty for no global limit."),
-            "max_redemptions_per_customer": _("Leave empty for no per-customer limit."),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.initial.setdefault("expected_updated_at", self.instance.updated_at.isoformat())
+            self.fields["is_active"].disabled = True
+            self.initial["is_active"] = self.instance.is_active
+        else:
+            self.fields.pop("expected_updated_at")
         selected_type_ids = self._selected_ids("catalog_types")
         selected_level_ids = self._selected_ids("catalog_levels")
         selected_offer_ids = self._selected_ids("catalog_offers")
         selected_host_type_ids = set(self._selected_ids("host_catalog_types"))
-        selected_host_type_ids.update(self._submitted_or_initial_values("host_catalog_types"))
+        selected_host_type_ids.update(self._submitted_model_ids("host_catalog_types"))
         selected_customer_ids = self._selected_ids("customers")
         selected_pet_ids = self._selected_ids("pets")
 
@@ -170,14 +242,22 @@ class PromotionForm(forms.ModelForm):
         )
         self.fields["starts_at"].input_formats = ("%Y-%m-%dT%H:%M",)
         self.fields["ends_at"].input_formats = ("%Y-%m-%dT%H:%M",)
-        if not self.is_bound and self.instance.pk:
-            self.initial["eligible_breeds"] = list(self.instance.eligible_breeds or [])
         self._configure_async_audience_fields()
+
+    @property
+    def channel_options(self):
+        return (
+            (option, PROMOTION_CHANNELS[option.data["value"]][1])
+            for option in self["eligible_sale_channels"]
+        )
 
     def _selected_ids(self, field_name):
         if not self.instance.pk:
             return ()
         return tuple(getattr(self.instance, field_name).values_list("pk", flat=True))
+
+    def clean_code(self):
+        return normalize_promotion_code(self.cleaned_data["code"])
 
     def clean_eligible_breeds(self):
         raw_value = self.cleaned_data.get("eligible_breeds") or []
@@ -207,7 +287,7 @@ class PromotionForm(forms.ModelForm):
                     "description": customer.user.email,
                 }
                 for customer in self.fields["customers"].queryset.filter(
-                    pk__in=self._submitted_or_initial_values("customers")
+                    pk__in=self._submitted_model_ids("customers")
                 )
             ),
         )
@@ -222,7 +302,7 @@ class PromotionForm(forms.ModelForm):
                     % {"breed": pet.breed, "owner": str(pet.owner)},
                 }
                 for pet in self.fields["pets"].queryset.filter(
-                    pk__in=self._submitted_or_initial_values("pets")
+                    pk__in=self._submitted_model_ids("pets")
                 )
             ),
         )
@@ -237,6 +317,13 @@ class PromotionForm(forms.ModelForm):
         widget = self.fields[field_name].widget
         widget.search_url = reverse("discounts:promotion_audience_search", args=(search_kind,))
         widget.selected_options = tuple(options)
+
+    def _submitted_model_ids(self, field_name):
+        return [
+            key
+            for value in self._submitted_or_initial_values(field_name)
+            if (key := _catalog_or_audience_id(value)) is not None
+        ]
 
     def _submitted_or_initial_values(self, field_name):
         def identifiers(values):
@@ -330,6 +417,11 @@ class PromotionForm(forms.ModelForm):
             )
 
 
+class PromotionAvailabilityForm(forms.Form):
+    state = forms.ChoiceField(choices=(("active", _("Active")), ("inactive", _("Inactive"))))
+    expected_updated_at = forms.CharField(max_length=40)
+
+
 class PromotionFilterForm(forms.Form):
     query = forms.CharField(
         required=False,
@@ -342,6 +434,9 @@ class PromotionFilterForm(forms.Form):
         choices=(
             ("", _("All promotions")),
             ("active", _("Active")),
+            ("scheduled", _("Scheduled")),
+            ("expired", _("Expired")),
+            ("exhausted", _("Usage limit reached")),
             ("inactive", _("Inactive")),
         ),
     )
@@ -353,6 +448,19 @@ class PromotionFilterForm(forms.Form):
         if query:
             queryset = queryset.filter(Q(code__icontains=query) | Q(name__icontains=query))
         status = self.cleaned_data["status"]
-        if status:
-            queryset = queryset.filter(is_active=status == "active")
-        return queryset
+        if status == "inactive":
+            return queryset.filter(is_active=False)
+        if not status:
+            return queryset
+        now = timezone.now()
+        enabled = queryset.filter(is_active=True)
+        if status == "expired":
+            return enabled.filter(ends_at__lte=now)
+        enabled = enabled.filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
+        if status == "scheduled":
+            return enabled.filter(starts_at__gt=now)
+        current = enabled.filter(Q(starts_at__isnull=True) | Q(starts_at__lte=now))
+        exhausted = Q(max_redemptions__gt=0, active_use_count__gte=F("max_redemptions"))
+        if status == "exhausted":
+            return current.filter(exhausted)
+        return current.exclude(exhausted)

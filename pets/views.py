@@ -1,7 +1,9 @@
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponseRedirect
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import (
     CreateView,
@@ -12,6 +14,8 @@ from django.views.generic import (
 )
 
 from accounts.models import CustomerProfile
+from olhocao.management_navigation import is_profile_return, operation_return_label
+from olhocao.views import private_image_response
 
 from .forms import PetAdminForm, PetForm
 from .models import Pet
@@ -22,10 +26,11 @@ class PetListView(LoginRequiredMixin, ListView):
     context_object_name = "pets"
 
     def get_queryset(self):
+        pets = Pet.objects.select_related("species", "owner__user")
         if self.request.user.is_staff:
             status = self.request.GET.get("status", "all")
 
-            qs = Pet.objects.all()
+            qs = pets
 
             if status == "active":
                 qs = qs.filter(deleted_at__isnull=True)
@@ -34,7 +39,7 @@ class PetListView(LoginRequiredMixin, ListView):
 
             return qs
 
-        return Pet.objects.filter(owner__user=self.request.user, deleted_at__isnull=True).all()
+        return pets.filter(owner__user=self.request.user, deleted_at__isnull=True)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -49,9 +54,42 @@ class PetDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         if self.request.user.is_staff:
-            return Pet.objects.all()
+            return Pet.objects.select_related("owner__user", "species")
 
         return Pet.objects.filter(owner__user=self.request.user, deleted_at__isnull=True).all()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.request.user.is_staff:
+            owner = reverse("backoffice:user_detail", args=(self.object.owner.user_id,))
+            destination = self.request.GET.get("next", "")
+            label = operation_return_label(destination)
+            if label:
+                back = destination
+                owner_url = reverse(
+                    "backoffice:user_detail",
+                    args=(self.object.owner.user_id,),
+                    query={"next": back},
+                )
+            else:
+                back = destination if is_profile_return(destination, owner) else owner
+                label = _("Back to customer")
+                owner_url = back.partition("#")[0]
+            profile_url = reverse("pets:detail", args=(self.object.pk,), query={"next": back})
+            context.update(
+                management_back_url=back,
+                management_back_label=label,
+                dog_customer_url=owner_url,
+                dog_edit_url=reverse(
+                    "pets:update", args=(self.object.pk,), query={"next": profile_url}
+                ),
+            )
+        return context
+
+
+class PetPhotoView(PetDetailView):
+    def get(self, request, *args, **kwargs):
+        return private_image_response(self.get_object().photo)
 
 
 class PetCreateView(LoginRequiredMixin, CreateView):
@@ -73,18 +111,65 @@ class PetCreateView(LoginRequiredMixin, CreateView):
     def get_initial(self):
         initial = super().get_initial()
         if self.request.user.is_staff:
-            owner_user_id = self.request.GET.get("owner") or self.request.session.get(
+            from hotel.forms import parse_offer_id
+
+            owner_id = self.request.GET.get("owner") or self.request.session.get(
                 "assisted_customer_id"
             )
-            if owner_user_id:
-                owner = CustomerProfile.objects.filter(pk=owner_user_id).first()
+            owner_id = parse_offer_id(str(owner_id))
+            if owner_id:
+                owner = CustomerProfile.objects.filter(pk=owner_id).first()
                 if owner:
                     initial["owner"] = owner
         return initial
 
+    def get_checkout_return_url(self):
+        destination = self.request.GET.get("return")
+        if destination not in {"hotel", "activity"}:
+            return ""
+
+        from hotel.forms import parse_offer_id
+
+        offer_id = parse_offer_id(self.request.GET.get("offer", ""))
+        if not offer_id:
+            return ""
+        if destination == "hotel":
+            from hotel.services.bookings import available_stays
+
+            if available_stays().filter(pk=offer_id).exists():
+                return f"{reverse('hotel:booking_stay')}?offer={offer_id}"
+        else:
+            from activities.views import available_standalone_offerings
+
+            if available_standalone_offerings().filter(pk=offer_id).exists():
+                return reverse("activities:purchase", args=(offer_id,))
+        return ""
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if not self.request.user.is_staff:
+            context["checkout_return_url"] = self.get_checkout_return_url()
+            context["return_to_overview"] = self.request.GET.get("return") == "overview"
+        return context
+
     def get_success_url(self):
-        if self.request.user.is_staff and self.request.session.get("assisted_customer_id"):
-            return reverse_lazy("hotel:booking_stay")
+        if not self.request.user.is_staff and self.request.GET.get("return") == "overview":
+            messages.success(
+                self.request,
+                _("%(name)s's profile is ready. You can now book a service.")
+                % {"name": self.object.name},
+            )
+            return reverse("accounts:dashboard")
+        assisted_owner = self.request.session.get("assisted_customer_id")
+        if not self.request.user.is_staff or str(assisted_owner) == str(self.object.owner_id):
+            checkout_url = self.get_checkout_return_url()
+            if checkout_url:
+                return checkout_url
+        if self.request.user.is_staff:
+            if self.request.GET.get("return") == "customer":
+                return reverse("backoffice:user_detail", args=(self.object.owner.user_id,))
+            if self.request.session.get("assisted_customer_id"):
+                return reverse_lazy("hotel:booking_stay")
         return super().get_success_url()
 
 
@@ -102,6 +187,29 @@ class PetUpdateView(LoginRequiredMixin, UpdateView):
             owner__user=self.request.user,
             deleted_at__isnull=True,
         )
+
+    def get_success_url(self):
+        if self.request.user.is_staff and (destination := self.management_return_url()):
+            return destination
+        if self.request.GET.get("from") == "profile" and not self.request.user.is_staff:
+            return reverse("pets:detail", args=(self.object.pk,))
+        return super().get_success_url()
+
+    def management_return_url(self):
+        destination = self.request.GET.get("next", "")
+        profile = reverse("pets:detail", args=(self.object.pk,))
+        owner = reverse("backoffice:user_detail", args=(self.object.owner.user_id,))
+        if is_profile_return(destination, profile, owner_path=owner) or is_profile_return(
+            destination, owner
+        ):
+            return destination
+        return ""
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.request.user.is_staff:
+            context["management_return_url"] = self.management_return_url()
+        return context
 
     def get_form_class(self):
         # Allow staff to reassign owner if needed

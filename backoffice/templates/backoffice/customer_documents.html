@@ -1,0 +1,21 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Invoices and credit notes" %} | Olhó Cão{% endblock %}
+{% block backoffice_content %}
+  {% include "ui/breadcrumb.html" with url=customer_detail_url label=user_obj.get_full_name|default:user_obj.username only %}
+  {% include "ui/page_header.html" with title=_("Invoices and credit notes") subtitle=user_obj.get_full_name|default:user_obj.username only %}
+  <section class="ui-card" aria-label="{% trans 'Documents' %}">
+    {% for document in documents %}
+      <article class="management-session-row">
+        <div><h2 class="management-price-group-title">{{ document.title }}</h2><p class="ui-help">{{ document.reference }} · {{ document.date|date:"DATE_FORMAT" }}{% if document.dogs %} · {{ document.dogs }}{% endif %}</p></div>
+        {% if document.url %}
+          <a class="ui-btn ui-btn-secondary" href="{{ document.url }}">{% if document.credit %}{% trans "View credit note" %}{% else %}{% trans "View invoice-receipt" %}{% endif %}<span class="sr-only"> {{ document.reference }}</span></a>
+        {% elif document.failed %}<span class="ui-badge ui-badge-warning">{% trans "Document unavailable" %}</span>
+        {% else %}<span class="ui-badge ui-badge-neutral">{% trans "Being issued" %}</span>{% endif %}
+      </article>
+    {% empty %}
+      <p class="ui-help">{% trans "No documents yet" %}.</p>
+    {% endfor %}
+  </section>
+{% endblock %}

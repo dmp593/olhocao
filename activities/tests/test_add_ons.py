@@ -1,9 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.test import TestCase
+from django.core.exceptions import ValidationError
+from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import formats, timezone
 
 from activities.models import (
     CreditLedgerEntry,
@@ -19,8 +20,9 @@ from activities.services.add_ons import (
 )
 from activities.services.billing import create_entitlement
 from activities.services.reservations import reserve_session
-from activities.tests.factories import create_offering, create_session
+from activities.tests.factories import create_catalog_type, create_offering, create_session
 from catalog.models import AddOnAvailability, CatalogWorkflow
+from catalog.services.add_ons import InvalidOptionalServiceConfiguration, replace_optional_services
 from discounts.models import DiscountType, Promotion, SaleChannel
 from hotel.services.payments import PaymentGatewayError, PaymentLinkResult
 from hotel.tests.factories import create_account, create_pet
@@ -30,7 +32,7 @@ class FakePaymentClient:
     def create_single_payment_link(self, **kwargs):
         return PaymentLinkResult(
             provider_link_id="activity-add-on-link",
-            url="https://pay.example/activity-add-on",
+            url="https://shortener.test.easypay.pt/activity-add-on",
             qr_code_url="",
             expires_at=kwargs["expires_at"],
         )
@@ -80,6 +82,60 @@ class ActivityAddOnTests(TestCase):
 
         self.assertQuerySetEqual(offerings, [self.add_on])
 
+    def test_price_floor_blocks_new_activity_add_ons_and_preserves_legacy_and_hotel_relations(self):
+        item = self.add_on.catalog_item
+        item.unit_price_eur = Decimal("0.19")
+        item.save(update_fields=("unit_price_eur",))
+        catalog_offer = self.add_on.catalog_offer
+        original_target = self.session.catalog_type
+        training = create_catalog_type(workflow=CatalogWorkflow.TIMED_SLOT)
+        hotel = create_catalog_type(workflow=CatalogWorkflow.DATE_RANGE)
+
+        def assign(target):
+            return replace_optional_services(
+                target_type=target,
+                target_level=None,
+                optional_service_ids=[catalog_offer.pk],
+                actor=self.customer.user,
+            )
+
+        self.assertEqual(assign(original_target).activated, 0)
+        self.assertEqual(assign(hotel).activated, 1)
+        with self.assertRaisesMessage(InvalidOptionalServiceConfiguration, "at least 0.50 EUR"):
+            assign(training)
+        with self.assertRaises(ValidationError):
+            AddOnAvailability(add_on=catalog_offer, target_type=training).full_clean()
+
+        self.assertFalse(available_activity_add_ons(self.reservation).exists())
+        self.client.force_login(self.customer.user)
+        direct = reverse(
+            "activities:purchase_reservation_add_on",
+            args=(self.reservation.pk, self.add_on.pk),
+        )
+        self.assertEqual(self.client.get(direct).status_code, 404)
+        self.assertTrue(
+            AddOnAvailability.objects.filter(
+                add_on=catalog_offer, target_type=original_target, is_active=True
+            ).exists()
+        )
+        item.unit_price_eur = Decimal("0.50")
+        item.save(update_fields=("unit_price_eur",))
+        self.assertEqual(assign(training).activated, 1)
+
+    def test_add_on_at_an_inactive_level_cannot_be_purchased(self):
+        level = self.add_on.catalog_level
+        level.is_active = False
+        level.save(update_fields=("is_active",))
+
+        self.assertFalse(available_activity_add_ons(self.reservation).exists())
+        with self.assertRaises(ActivityAddOnError):
+            validate_activity_add_on_purchase(
+                reservation=self.reservation,
+                offering=self.add_on,
+                customer=self.customer,
+            )
+
+    @override_settings(EASYPAY_ENVIRONMENT="sandbox")
     def test_paid_add_on_keeps_activity_origin_and_requested_date(self):
         entitlement = create_entitlement(
             customer=self.customer,
@@ -99,6 +155,12 @@ class ActivityAddOnTests(TestCase):
             fulfilment.preferred_date,
             timezone.localtime(self.session.starts_at).date(),
         )
+        self.client.force_login(self.customer.user)
+        status = self.client.get(reverse("activities:payment_return", args=(entitlement.pk,)))
+        self.assertContains(status, entitlement.item_name_snapshot)
+        self.assertContains(status, self.pet.name)
+        self.assertContains(status, "Related session")
+        self.assertContains(status, f'href="{entitlement.payment_url}"')
 
     def test_add_on_promotion_uses_host_service_and_reserved_service_date(self):
         service_date = timezone.localtime(self.session.starts_at).date()
@@ -192,7 +254,7 @@ class ActivityAddOnTests(TestCase):
         self.assertContains(purchase_response, self.pet.name)
         self.assertContains(
             purchase_response,
-            timezone.localtime(self.session.starts_at).strftime("%d/%m/%Y"),
+            formats.date_format(timezone.localtime(self.session.starts_at), "SHORT_DATE_FORMAT"),
         )
 
     def test_customer_cannot_open_another_customers_add_on_checkout(self):

@@ -34,7 +34,7 @@ class ContentDestination(models.TextChoices):
 
 DESTINATION_ROUTE_NAMES = {
     ContentDestination.PRICING: "frontoffice:pricing",
-    ContentDestination.HOTEL: "hotel:booking_stay",
+    ContentDestination.HOTEL: "hotel:public",
     ContentDestination.ACTIVITIES: "activities:offering_list",
     ContentDestination.CONTACT: "frontoffice:contact_us",
     ContentDestination.ABOUT: "frontoffice:about_us",
@@ -281,6 +281,28 @@ class TeamMember(ManagedContentEntry, ManagedImageMixin):
     role = models.CharField(max_length=180)
     description = models.TextField()
     specialization = models.CharField(max_length=240)
+
+    @property
+    def public_image_url(self):
+        if self.image:
+            return self.image.url
+        portraits = {
+            f"frontoffice/about-us/trainers/{name}.jpg": (
+                f"frontoffice/about-us/trainers/{name}.webp"
+            )
+            for name in ("luis", "suse", "diogo")
+        }
+        original = self.static_image_path
+        if not original:
+            return ""
+        alternative = portraits.get(original)
+        if alternative:
+            try:
+                return static(alternative)
+            except ValueError:
+                # A partially deployed manifest may not yet contain the WebP.
+                pass
+        return static(original)
 
     def __str__(self):
         return self.name

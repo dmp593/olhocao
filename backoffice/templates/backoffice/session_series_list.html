@@ -5,13 +5,13 @@
 
 {% block backoffice_content %}
   {% url "backoffice:session_series_create" as create_url %}
-  {% include "ui/page_header.html" with kicker=_("Operations") title=_("Weekly schedules") subtitle=_("Create recurring rules that generate auditable calendar sessions without duplicating manual work.") action_url=create_url action_label=_("Create schedule") only %}
+  {% include "ui/page_header.html" with kicker=_("Operations") title=_("Weekly schedules") subtitle=_("To extend an active schedule, edit its end date and save. Existing sessions keep their own settings.") action_url=create_url action_label=_("Create schedule") only %}
   {% include "backoffice/partials/operations_subnav.html" %}
 
   {% if series_list %}
     <div class="grid gap-5 lg:grid-cols-2">
       {% for series in series_list %}
-        <article class="ui-card flex h-full flex-col">
+        <article class="ui-card flex h-full flex-col" id="series-{{ series.pk }}">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <span class="ui-badge ui-badge-info">{{ series.catalog_type.name }}</span>
@@ -25,7 +25,7 @@
             </span>
           </div>
 
-          <dl class="mt-5 grid grid-cols-2 gap-4 text-sm">
+          <dl class="mt-5 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
             <div>
               <dt class="text-primary-500">{% trans "Time" %}</dt>
               <dd class="mt-1 font-bold">{{ series.starts_at_time|time:"H:i" }}–{{ series.ends_at_time|time:"H:i" }}</dd>
@@ -34,7 +34,13 @@
               <dt class="text-primary-500">{% trans "Capacity" %}</dt>
               <dd class="mt-1 font-bold">{{ series.effective_capacity }}</dd>
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
+              <dt class="text-primary-500">{% trans "Last generated session" %}</dt>
+              <dd class="mt-1 font-bold">
+                {% if series.latest_session_starts_at %}{{ series.latest_session_starts_at|date:"DATE_FORMAT" }}{% else %}{% trans "No sessions generated" %}{% endif %}
+              </dd>
+            </div>
+            <div class="sm:col-span-2">
               <dt class="text-primary-500">{% trans "Trainers" %}</dt>
               <dd class="mt-1">
                 {% for trainer in series.trainers.all %}
@@ -47,11 +53,17 @@
           </dl>
 
           <div class="mt-auto flex flex-wrap gap-2 border-t border-primary-100 pt-5">
-            <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:session_series_edit' series.pk %}">{% trans "Edit" %}</a>
-            <form method="post" action="{% url 'backoffice:session_series_materialize' series.pk %}">
+            <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:session_series_edit' series.pk %}?next={{ request.get_full_path|urlencode }}%23series-{{ series.pk }}">{% trans "Edit schedule" %}</a>
+            {% if series.is_active %}<form method="post" action="{% url 'backoffice:session_series_materialize' series.pk %}">
               {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}#series-{{ series.pk }}">
+              {% if series.long_schedule %}
+                <input type="hidden" name="expected_updated_at" value="{{ series.confirmation_version }}">
+                <p class="ui-help">{% blocktrans with count=series.planned_sessions %}Planned sessions before closures: {{ count }}.{% endblocktrans %}</p>
+                <label class="mb-2 flex gap-2"><input class="ui-checkbox" type="checkbox" name="confirm_long_schedule" required><span>{% trans "Confirm a schedule that spans more than one year." %}</span></label>
+              {% endif %}
               <button class="ui-btn ui-btn-primary" type="submit">{% trans "Generate missing sessions" %}</button>
-            </form>
+            </form>{% endif %}
           </div>
         </article>
       {% endfor %}

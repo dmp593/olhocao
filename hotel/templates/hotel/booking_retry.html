@@ -6,9 +6,13 @@
 {% block title %}{% if is_staff_payment_delivery %}{% trans "Send link for payment" %}{% else %}{% trans "Payment needed" %}{% endif %} | Olhó Cão{% endblock %}
 
 {% block booking_content %}
-<section class="relative py-8 sm:py-12"{% if not is_staff_payment_delivery %} data-auto-refresh-ms="60000"{% endif %}>
-    <div class="container mx-auto px-4 relative z-10">
-        {% if is_staff_payment_delivery %}
+<section class="customer-payment-flow relative py-8 sm:py-12" data-focus-error-messages{% if not is_staff_payment_delivery %} data-auto-refresh-ms="60000"{% endif %}>
+    <div class="container mx-auto px-4 relative z-10 max-[420px]:px-[12px]">
+        {% if checkout_price_error %}
+            {% include "ui/page_header.html" with eyebrow=_("Payment") title=_("Payment under review") %}
+        {% elif payment_verification_pending %}
+            {% include "ui/page_header.html" with eyebrow=_("Payment") title=_("Pending Payment") %}
+        {% elif is_staff_payment_delivery %}
             {% include "ui/page_header.html" with eyebrow=_("Payment") title=_("Send link for payment") subtitle=_("The customer receives the link by email and completes the payment themselves.") %}
         {% else %}
             {% include "ui/page_header.html" with eyebrow=_("Payment") title=_("Payment needed") subtitle=_("We could not confirm your payment yet. You can safely try again.") %}
@@ -21,8 +25,12 @@
                     {% trans "Booking #" %}{{ booking.id }}
                 </h2>
                 
-                {% if is_staff_payment_delivery %}
-                <div class="ui-alert ui-alert-info mb-6 flex items-start gap-3">
+                {% if checkout_price_error %}
+                <p class="ui-alert ui-alert-warning mb-6" role="alert">{{ checkout_price_error }}</p>
+                {% elif payment_verification_pending %}
+                <p class="mb-6 text-primary-700">{% if request.user.is_staff %}{% if can_verify_payment %}{% trans "The payment service has not yet confirmed this payment. Use Check payment status below to check for an update before sending another link." %}{% else %}{% trans "The payment service has not yet confirmed this payment. Wait for confirmation before sending another link." %}{% endif %}{% else %}{% trans "Your payment is awaiting confirmation. Wait for the payment service before paying again. If you have already paid, contact us to check your booking." %}{% endif %}</p>
+                {% elif is_staff_payment_delivery %}
+                <div class="ui-alert ui-alert-info mb-6 flex items-start gap-3 max-[420px]:px-[12px]">
                     {% include "icons/envelope.html" with class="w-5 h-5 shrink-0" %}
                     <div>
                         <p class="font-semibold">{% trans "Payment recipient" %}</p>
@@ -52,9 +60,15 @@
                 <div class="grid md:grid-cols-2 gap-6 mb-6">
                     <div>
                         <h3 class="font-medium text-primary-700 mb-2">{% trans "Total Amount" %}</h3>
-                        <p class="text-2xl font-bold text-accent-600">
-                            {{ booking.total_price_eur|floatformat:2 }}€
-                        </p>
+                        {% if booking_currency_error %}
+                            <p class="font-bold">{% trans "Amount unavailable" %}</p>
+                        {% else %}
+                            <p class="text-2xl font-bold text-accent-600">{{ checkout_amount|floatformat:2 }} €</p>
+                            {% include "hotel/partials/refund_policy.html" with percentage=booking.refund_percentage_display only %}
+                            {% if not frozen_payment_link and booking.discount_amount_eur_snapshot %}
+                                <p class="mt-1 text-sm text-primary-700">{% blocktranslate with discount=booking.discount_amount_eur_snapshot|floatformat:2 %}Includes a discount of {{ discount }} €.{% endblocktranslate %}</p>
+                            {% endif %}
+                        {% endif %}
                     </div>
                     <div>
                         <h3 class="font-medium text-primary-700 mb-2">{% trans "Status" %}</h3>
@@ -64,42 +78,60 @@
                     </div>
                 </div>
                 
-                <div class="ui-alert ui-alert-info mb-6">
-                    <h3 class="font-medium text-primary-700 mb-2 flex items-center">
-                        {% include "icons/information_circle.html" with class="w-5 h-5 mr-2 text-primary-600" %}
+                {% if not checkout_price_error %}
+                <div class="ui-alert ui-alert-info mb-6 max-[420px]:px-[12px]">
+                    <h3 class="font-medium text-primary-700 mb-2 flex flex-wrap items-center">
+                        {% include "icons/information_circle.html" with class="w-5 h-5 mr-2 shrink-0 text-primary-600" %}
                         {% trans "Important" %}
                     </h3>
-                    <p class="text-primary-700">
-                        {% if is_staff_payment_delivery %}
-                            {% trans "The customer must use the email link to confirm this booking. Staff are never asked to pay on the customer's behalf." %}
-                        {% else %}
-                            {% trans "Your booking is reserved for 30 minutes. Complete payment to confirm your spot." %}
-                        {% endif %}
-                    </p>
+                    {% if not payment_verification_pending %}
+                        <p class="text-primary-700">
+                            {% if is_staff_payment_delivery %}
+                                {% trans "The customer must use the email link to confirm this booking. Staff are never asked to pay on the customer's behalf." %}
+                            {% elif payment_expires_at %}
+                                {% blocktranslate with expiry=payment_expires_at|date:'SHORT_DATETIME_FORMAT' %}Pay by {{ expiry }} using this link. The booking is confirmed after Easypay confirms the payment.{% endblocktranslate %}
+                            {% else %}
+                                {% trans "Easypay will show the payment deadline when the link is created. The booking is confirmed after payment." %}
+                            {% endif %}
+                        </p>
+                        {% if frozen_payment_link %}<p class="mt-2 text-sm text-primary-700">{% trans "This link keeps the amount saved when it was created." %}</p>{% endif %}
+                    {% endif %}
+                    {% if not request.user.is_staff %}<p class="mt-2 text-sm text-primary-700">{% trans "After payment, your receipt is available in the booking details." %}</p>{% endif %}
                 </div>
+                <div class="mt-5">
+                    {% include "ui/billing_identity.html" with details=billing_details correction=billing_correction only %}
+                </div>
+                {% endif %}
             </div>
 
             <div class="flex flex-col sm:flex-row justify-center gap-4">
-                {% if is_staff_payment_delivery %}
-                    <form method="post">
-                        {% csrf_token %}
-                        <button type="submit" class="ui-btn ui-btn-primary w-full">
-                            {% include "icons/envelope.html" with class="w-5 h-5" %}
-                            {% trans "Send link for payment" %}
-                        </button>
-                    </form>
-                {% elif payment_url %}
-                    <a href="{{ payment_url }}" class="ui-btn ui-btn-primary">
-                        {% include "icons/credit_card.html" with class="w-5 h-5 mr-2" %}
-                        {% trans "Try payment again" %}
-                    </a>
-                {% else %}
-                    <form method="post">
-                        {% csrf_token %}
-                        <button type="submit" class="ui-btn ui-btn-primary">
+                {% if can_verify_payment %}
+                    {% include "hotel/partials/verify_payment_form.html" %}
+                {% endif %}
+                {% if not payment_verification_pending and not checkout_price_error %}
+                    {% if is_staff_payment_delivery and not billing_correction %}
+                        <form method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="payment_review_revision" value="{{ payment_review_revision }}">
+                            <button type="submit" class="ui-btn ui-btn-primary w-full">
+                                {% include "icons/envelope.html" with class="w-5 h-5" %}
+                                {% trans "Send link for payment" %}
+                            </button>
+                        </form>
+                    {% elif payment_url %}
+                        <a href="{{ payment_url }}" class="ui-btn ui-btn-primary">
+                            {% include "icons/credit_card.html" with class="w-5 h-5 mr-2" %}
                             {% trans "Try payment again" %}
-                        </button>
-                    </form>
+                        </a>
+                    {% elif not billing_correction %}
+                        <form method="post">
+                            {% csrf_token %}
+                            <input type="hidden" name="payment_review_revision" value="{{ payment_review_revision }}">
+                            <button type="submit" class="ui-btn ui-btn-primary">
+                                {% trans "Try payment again" %}
+                            </button>
+                        </form>
+                    {% endif %}
                 {% endif %}
 
                 <a href="{% if is_staff_payment_delivery %}{% url 'hotel:booking_detail' booking.id %}{% else %}{% url 'hotel:booking_list' %}{% endif %}" class="ui-btn ui-btn-secondary">
@@ -112,7 +144,7 @@
                 <p class="mb-2">
                     {% if is_staff_payment_delivery %}{% trans "Need help sending the payment link?" %}{% else %}{% trans "Need help with your payment?" %}{% endif %}
                 </p>
-                <a href="mailto:{{ support_email }}" class="text-accent-600 hover:text-accent-700 font-medium underline">
+                <a href="mailto:{{ support_email }}" class="ui-link">
                     {% include "icons/envelope.html" with class="w-4 h-4 inline mr-1" %}
                     {% trans "Contact Support" %}
                 </a>

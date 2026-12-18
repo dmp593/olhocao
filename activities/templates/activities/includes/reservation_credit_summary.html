@@ -1,0 +1,10 @@
+{% load i18n %}
+<p class="mt-5 rounded-xl bg-primary-50 p-4 text-sm text-primary-800">
+  {% if session.is_full_day %}
+    {% trans "This booking uses 1 day of daycare." %}
+    {% blocktranslate count count=entitlement.credit_balance|add:"-1" %}You will have {{ count }} day left.{% plural %}You will have {{ count }} days left.{% endblocktranslate %}
+  {% else %}
+    {% trans "This booking uses 1 session." %}
+    {% blocktranslate count count=entitlement.credit_balance|add:"-1" %}You will have {{ count }} session left.{% plural %}You will have {{ count }} sessions left.{% endblocktranslate %}
+  {% endif %}
+</p>

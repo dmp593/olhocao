@@ -2,13 +2,14 @@ from typing import Any
 
 from django.contrib import messages
 from django.db.models import Prefetch, Q
-from django.urls import reverse_lazy
-from django.utils.timezone import now
+from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import FormView, TemplateView
 
 from backoffice.models import LegalDocument
-from catalog.models import CatalogOffer, CatalogType, CatalogWorkflow
+from catalog.models import EXTRA_CATALOG_SLUG, CatalogOffer, CatalogType, CatalogWorkflow
+from catalog.online_prices import online_activity_prices
+from hotel.services.checkout_prices import hotel_catalog_prices
 
 from . import forms
 from .models import HomeSlide, HomeSlideKind, ServiceHighlight, TeamMember, Testimonial
@@ -49,31 +50,35 @@ class PricingView(TemplateView):
         context = super().get_context_data(**kwargs)
 
         available_offers = (
-            CatalogOffer.objects.filter(
-                is_active=True,
-                is_public=True,
-                catalog_item__is_active=True,
-            )
+            CatalogOffer.objects.available()
+            .filter(is_public=True)
             .filter(
-                Q(catalog_item__origin="website")
-                | Q(
-                    catalog_item__remote_deleted_at__isnull=True,
-                    catalog_item__toconline_id__isnull=False,
+                (Q(catalog_type__workflow=CatalogWorkflow.DATE_RANGE) & hotel_catalog_prices())
+                | (
+                    Q(is_standalone=True, activity_offering__is_published=True)
+                    & online_activity_prices()
                 )
             )
-            .select_related("catalog_item", "level")
-            .order_by("level__order", "order", "name")
+            .exclude(catalog_type__slug=EXTRA_CATALOG_SLUG, is_standalone=False)
+            .select_related("catalog_item", "level", "activity_offering")
+            .order_by(
+                "level__order", "order", "activity_offering__mode", "catalog_item__name", "pk"
+            )
         )
         catalog_types = CatalogType.objects.filter(is_active=True).prefetch_related(
             Prefetch("offers", queryset=available_offers, to_attr="public_offers")
         )
 
         families = []
-        for catalog_type in catalog_types:
-            if not catalog_type.public_offers:
+        for catalog_type in sorted(
+            catalog_types,
+            key=lambda service: (service.workflow == CatalogWorkflow.FLEXIBLE, service.order),
+        ):
+            services = catalog_type.public_offers
+            if not services:
                 continue
             if catalog_type.workflow == CatalogWorkflow.DATE_RANGE:
-                action_label = _("Book")
+                action_label = _("See hotel")
             elif catalog_type.is_scheduled:
                 action_label = _("See plans")
             else:
@@ -82,8 +87,13 @@ class PricingView(TemplateView):
                 {
                     "id": catalog_type.slug,
                     "name": catalog_type.name,
-                    "services": catalog_type.public_offers,
-                    "action_url": catalog_type.public_url,
+                    "services": services,
+                    "show_levels": len({offer.level_id for offer in services}) > 1,
+                    "action_url": (
+                        reverse("hotel:public")
+                        if catalog_type.workflow == CatalogWorkflow.DATE_RANGE
+                        else catalog_type.public_url
+                    ),
                     "action_label": action_label,
                 }
             )
@@ -110,12 +120,9 @@ class LegalDocumentDetailView(TemplateView):
     def get_context_data(self, **kwargs) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
 
-        where = {
-            "doc_type": self.doc_type,
-            "effective_date__lte": now().today(),
-        }
-
-        context["object"] = LegalDocument.objects_active.filter(**where).first()
+        context["object"] = (
+            LegalDocument.currently_effective().filter(doc_type=self.doc_type).first()
+        )
 
         return context
 

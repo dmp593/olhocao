@@ -1,0 +1,8 @@
+{% load i18n %}
+<span class="promotion-badge promotion-badge-{{ state }}">
+  {% if state == 'active' %}{% trans "Active" %}
+  {% elif state == 'scheduled' %}{% trans "Scheduled" %}
+  {% elif state == 'expired' %}{% trans "Expired" %}
+  {% elif state == 'exhausted' %}{% trans "Usage limit reached" %}
+  {% else %}{% trans "Inactive" %}{% endif %}
+</span>

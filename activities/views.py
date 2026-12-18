@@ -1,17 +1,35 @@
 import logging
+from collections import defaultdict
+from uuid import UUID, uuid4
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, IntegerField, Q, Sum, Value
-from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.core import signing
+from django.db.models import Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView, TemplateView
 
 from accounts.models import CustomerProfile
+from activities.booking_schedule import (
+    activity_group_key,
+    booking_horizon,
+    end_of_day,
+    group_calendar,
+    schedule_pk,
+    schedule_url,
+    start_of_day,
+)
+from activities.customer_payments import (
+    can_check_customer_payment,
+    customer_payment,
+    with_customer_payment_history,
+)
 from activities.forms import (
     CancelFlexibleServiceForm,
     FlexibleServiceRequestForm,
@@ -19,11 +37,11 @@ from activities.forms import (
     ReserveSessionForm,
 )
 from activities.models import (
-    RESERVED_PLACE_STATUSES,
+    ActivityCheckoutIntent,
     ActivityReservation,
-    ActivitySession,
     EntitlementRefund,
     EntitlementStatus,
+    OfferingMode,
     ReservationStatus,
     ServiceEntitlement,
     ServiceFulfilment,
@@ -39,37 +57,60 @@ from activities.services.add_ons import (
 from activities.services.billing import (
     cancel_subscription,
     create_entitlement,
+    reconcile_activity_payment_if_due,
     send_entitlement_payment_link_email,
 )
-from activities.services.calendar import closure_reason
+from activities.services.booking_availability import (
+    active_trainer_prefetch,
+    booking_options,
+    partition_customer_plans,
+    session_availability,
+    sessions_with_booking_details,
+    upcoming_booking_options,
+    with_credit_balance,
+)
+from activities.services.checkout import (
+    activity_checkout_quote,
+    activity_checkout_url,
+    activity_payment_requires_review,
+    checkout_scope_revision,
+    has_reviewable_pending_checkout,
+    has_submitted_checkout,
+)
 from activities.services.discounts import preview_activity_promotion
 from activities.services.fulfilments import (
     ServiceFulfilmentError,
     cancel_fulfilment,
     request_entitlement_fulfilment,
 )
+from activities.services.invoicing import (
+    activity_cycle_credit_reference,
+    activity_refund_reference,
+    activity_sale_identity,
+)
 from activities.services.reservations import (
     ActivityReservationError,
+    can_return_cancelled_reservation_credit,
     cancel_reservation,
+    reservation_access_warning,
+    reservation_cancellation_deadline,
     reserve_session,
 )
-from catalog.models import CatalogWorkflow
+from catalog.models import CatalogOffer, CatalogWorkflow
+from catalog.online_prices import activity_base_price_error, online_activity_prices
 from discounts.services import PromotionUnavailable
 from hotel.models import ServiceSchedulePreference
+from hotel.services.billing_identity import (
+    billing_correction_needed,
+    billing_details_for_review,
+    snapshot_billing_customer,
+)
+from hotel.services.invoicing import credit_identity
 from hotel.services.payments import PaymentGatewayError
 from olhocao.integrations.toconline import toconline_gateway
+from olhocao.views import fiscal_document_pdf_response, fiscal_document_pdf_unavailable
 
 logger = logging.getLogger(__name__)
-
-
-def with_credit_balance(queryset):
-    return queryset.annotate(
-        credit_balance_value=Coalesce(
-            Sum("credit_entries__delta"),
-            Value(0),
-            output_field=IntegerField(),
-        )
-    )
 
 
 def get_activity_customer(request):
@@ -85,37 +126,94 @@ def get_activity_customer(request):
     return getattr(request.user, "customer_profile", None)
 
 
+def available_standalone_offerings(*, require_online_price=True):
+    offers = CatalogOffer.objects.available().filter(is_public=True, is_standalone=True)
+    if require_online_price:
+        offers = offers.filter(online_activity_prices())
+    return ServiceOffering.objects.select_related(
+        "catalog_offer__catalog_item",
+        "catalog_offer__catalog_type",
+        "catalog_offer__level",
+    ).filter(
+        catalog_offer__in=offers,
+        is_published=True,
+    )
+
+
 class OfferingListView(ListView):
     template_name = "activities/offering_list.html"
     context_object_name = "offerings"
 
     def get_queryset(self):
-        queryset = (
-            ServiceOffering.objects.select_related(
-                "catalog_offer__catalog_item",
-                "catalog_offer__catalog_type",
-                "catalog_offer__level",
-            )
-            .filter(
-                is_published=True,
-                catalog_offer__is_active=True,
-                catalog_offer__is_public=True,
-                catalog_offer__is_standalone=True,
-                catalog_offer__catalog_item__is_active=True,
-                catalog_offer__catalog_type__is_active=True,
-            )
-            .filter(
-                Q(catalog_offer__catalog_item__origin="website")
-                | Q(
-                    catalog_offer__catalog_item__remote_deleted_at__isnull=True,
-                    catalog_offer__catalog_item__toconline_id__isnull=False,
-                )
-            )
+        queryset = available_standalone_offerings()
+        self.type_slug = self.request.GET.get("type", "").strip()
+        if self.type_slug:
+            queryset = queryset.filter(catalog_offer__catalog_type__slug=self.type_slug)
+        return queryset.order_by(
+            "catalog_offer__catalog_type__order",
+            "catalog_offer__catalog_type__name",
+            "catalog_offer__catalog_type_id",
+            "catalog_offer__level__order",
+            "catalog_offer__order",
+            "mode",
+            "catalog_offer__catalog_item__name",
+            "catalog_offer_id",
         )
-        type_slug = self.request.GET.get("type", "").strip()
-        if type_slug:
-            queryset = queryset.filter(catalog_offer__catalog_type__slug=type_slug)
-        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        groups = {}
+        for offering in context["offerings"]:
+            key = offering.catalog_type.pk
+            if key not in groups:
+                groups[key] = {
+                    "type": offering.catalog_type,
+                    "offerings": [],
+                }
+            groups[key]["offerings"].append(offering)
+        ordered_groups = sorted(
+            groups.values(),
+            key=lambda group: (
+                group["type"].workflow == CatalogWorkflow.FLEXIBLE,
+                group["type"].order,
+            ),
+        )
+        context["offering_groups"] = ordered_groups
+        context["pricing_family_slug"] = (
+            ordered_groups[0]["type"].slug if self.type_slug and ordered_groups else ""
+        )
+        plans = self.bookable_plans(groups)
+        if len(plans) == 1:
+            context["bookable_plan"] = plans[0]
+        elif plans:
+            context["multiple_bookable_plans"] = True
+        return context
+
+    def bookable_plans(self, groups):
+        user = self.request.user
+        if not user.is_authenticated or user.is_staff or not groups:
+            return []
+        customer = get_activity_customer(self.request)
+        if customer is None:
+            return []
+        scheduled_types = [key for key, group in groups.items() if group["type"].is_scheduled]
+        if not scheduled_types:
+            return []
+        entitlements = with_credit_balance(
+            customer.service_entitlements.filter(
+                catalog_type_reference__in=scheduled_types,
+                pet__owner=customer,
+                pet__deleted_at__isnull=True,
+            ).select_related("pet", "offering__catalog_offer__catalog_type")
+        )
+        active, _other = partition_customer_plans(entitlements, customer)
+        scheduled_plans = [plan for plan in active if getattr(plan, "booking_url", None)]
+        available = {
+            plan.pk
+            for options in upcoming_booking_options(scheduled_plans, now=timezone.now()).values()
+            for plan in options
+        }
+        return [plan for plan in scheduled_plans if plan.pk in available]
 
 
 class CustomerRequiredMixin(LoginRequiredMixin):
@@ -148,21 +246,39 @@ class EntitlementCheckoutMixin:
         customer_notes="",
         source_activity_reservation=None,
     ):
-        if self.request.POST.get("action") == "preview_promotion":
+        scope = {
+            "customer": self.customer.pk,
+            "actor": self.request.user.pk,
+            "offering": self.offering.pk,
+            "pet": pet.pk,
+            "reservation": getattr(source_activity_reservation, "pk", None),
+            "schedule": schedule_preference,
+            "date": preferred_date.isoformat() if preferred_date else None,
+            "time": preferred_time.isoformat() if preferred_time else None,
+            "notes": customer_notes,
+            "requested_code": form.cleaned_data["promotion_code"].strip().upper(),
+        }
+        confirmation = form.cleaned_data["checkout_review"]
+        reviewed = None
+        if self.request.POST.get("action") in ("purchase", None) and confirmation:
             try:
-                quote = preview_activity_promotion(
-                    offering=self.offering,
-                    pet=pet,
-                    customer=self.customer,
-                    code=form.cleaned_data["promotion_code"],
-                    source_activity_reservation=source_activity_reservation,
-                )
-            except PromotionUnavailable as exc:
-                form.add_error("promotion_code", str(exc))
-                return self.form_invalid(form)
-            context = self.get_context_data(form=form)
-            context["promotion_quote"] = quote
-            return self.render_to_response(context)
+                reviewed = signing.loads(confirmation, salt="activity-checkout", max_age=604800)
+                if reviewed["scope_revision"] != checkout_scope_revision(scope):
+                    reviewed = None
+                else:
+                    UUID(reviewed["intent"])
+            except (signing.BadSignature, KeyError, TypeError, ValueError):
+                reviewed = None
+        if not reviewed or not form.cleaned_data["terms_accepted"]:
+            if reviewed:
+                form.add_error(None, _("Accept the terms to continue to payment."))
+            return self._render_checkout_review(
+                form,
+                pet=pet,
+                reservation=source_activity_reservation,
+                scope=scope,
+                intent=reviewed["intent"] if reviewed else None,
+            )
         try:
             entitlement = create_entitlement(
                 customer=self.customer,
@@ -170,17 +286,43 @@ class EntitlementCheckoutMixin:
                 offering=self.offering,
                 actor=self.request.user,
                 notify_customer=not self.request.user.is_staff,
-                promotion_code=form.cleaned_data["promotion_code"],
+                promotion_code=reviewed["code"],
                 schedule_preference=schedule_preference,
                 preferred_date=preferred_date,
                 preferred_time=preferred_time,
                 customer_notes=customer_notes,
                 source_activity_reservation=source_activity_reservation,
+                checkout_intent_token=UUID(reviewed["intent"]),
+                reviewed_revision=reviewed["revision"],
             )
         except PaymentGatewayError as exc:
             form.add_error(None, str(exc))
-            return self.form_invalid(form)
+            return self._render_checkout_review(
+                form,
+                pet=pet,
+                reservation=source_activity_reservation,
+                scope=scope,
+                intent=reviewed["intent"],
+            )
+        if entitlement.status != EntitlementStatus.PENDING:
+            if entitlement.paid_at:
+                messages.success(self.request, _("This purchase has already been processed."))
+            else:
+                messages.info(self.request, _("This payment is no longer available."))
+            if self.request.user.is_staff:
+                self.request.session.pop("assisted_customer_id", None)
+                return redirect("backoffice:user_detail", pk=self.customer.user_id)
+            return redirect("activities:portal")
+        checkout_url = activity_checkout_url(entitlement)
         if self.request.user.is_staff:
+            if not checkout_url:
+                if (
+                    entitlement.offering_mode_snapshot == OfferingMode.SUBSCRIPTION
+                    and activity_payment_requires_review(entitlement)
+                ):
+                    messages.info(self.request, _("Payment under review"))
+                self.request.session.pop("assisted_customer_id", None)
+                return redirect("backoffice:user_detail", pk=self.customer.user_id)
             try:
                 send_entitlement_payment_link_email(entitlement)
             except PaymentGatewayError as exc:
@@ -193,7 +335,95 @@ class EntitlementCheckoutMixin:
                 _("The payment link was sent to the customer by email."),
             )
             return redirect("backoffice:user_detail", pk=customer_user_id)
-        return redirect(entitlement.payment_url)
+        if not checkout_url:
+            return redirect("activities:payment_return", pk=entitlement.pk)
+        return redirect(checkout_url)
+
+    def _render_checkout_review(self, form, *, pet, reservation, scope, intent=None):
+        pending = ServiceEntitlement.objects.filter(
+            customer=self.customer,
+            pet=pet,
+            offering=self.offering,
+            source_activity_reservation=reservation,
+            status=EntitlementStatus.PENDING,
+        ).first()
+        if not has_reviewable_pending_checkout(pending):
+            pending = None
+        if (
+            pending
+            and pending.offering_mode_snapshot == OfferingMode.SUBSCRIPTION
+            and activity_payment_requires_review(pending)
+        ):
+            if self.request.user.is_staff:
+                messages.info(self.request, _("Payment under review"))
+                self.request.session.pop("assisted_customer_id", None)
+                return redirect("backoffice:user_detail", pk=self.customer.user_id)
+            return redirect("activities:payment_return", pk=pending.pk)
+        frozen_checkout = has_submitted_checkout(pending)
+        if not frozen_checkout and (
+            price_error := activity_base_price_error(self.offering.catalog_item)
+        ):
+            if price_error not in form.non_field_errors():
+                form.add_error(None, price_error)
+            return self.form_invalid(form)
+        promotion = None
+        if scope["requested_code"] and not pending:
+            try:
+                promotion = preview_activity_promotion(
+                    offering=self.offering,
+                    pet=pet,
+                    customer=self.customer,
+                    code=scope["requested_code"],
+                    source_activity_reservation=reservation,
+                )
+            except PromotionUnavailable as exc:
+                form.add_error("promotion_code", str(exc))
+                return self.form_invalid(form)
+        quote = activity_checkout_quote(self.offering, promotion=promotion, entitlement=pending)
+        billing_snapshot = (
+            pending.billing_customer_snapshot
+            if frozen_checkout
+            else snapshot_billing_customer(self.customer.pk)
+        )
+        confirmation = signing.dumps(
+            {
+                "scope_revision": checkout_scope_revision(scope),
+                "audience": checkout_scope_revision(
+                    {
+                        "actor": self.request.user.pk,
+                        "customer": self.customer.pk,
+                    }
+                ),
+                "intent": intent or str(uuid4()),
+                "revision": quote.revision(
+                    source_activity_reservation=reservation,
+                    billing=billing_snapshot,
+                ),
+                "code": quote.promotion_code,
+            },
+            salt="activity-checkout",
+        )
+        return self.render_to_response(
+            self.get_context_data(
+                form=form,
+                checkout_quote=quote,
+                checkout_pet=pet,
+                checkout_workflow=(
+                    self.offering.catalog_type.workflow
+                    if not pending
+                    or pending.catalog_type_reference == self.offering.catalog_type.pk
+                    else None
+                ),
+                checkout_review=confirmation,
+                pending_checkout=pending,
+                billing_details=billing_details_for_review(billing_snapshot),
+                billing_correction=(
+                    billing_correction_needed(self.customer, self.request.user)
+                    if not frozen_checkout
+                    else None
+                ),
+            )
+        )
 
 
 class PurchaseServiceView(EntitlementCheckoutMixin, CustomerRequiredMixin, FormView):
@@ -202,26 +432,14 @@ class PurchaseServiceView(EntitlementCheckoutMixin, CustomerRequiredMixin, FormV
 
     def dispatch(self, request, *args, **kwargs):
         self.offering = get_object_or_404(
-            ServiceOffering.objects.select_related(
-                "catalog_offer__catalog_item",
-                "catalog_offer__catalog_type",
-                "catalog_offer__level",
-            ).filter(
-                Q(catalog_offer__catalog_item__origin="website")
-                | Q(
-                    catalog_offer__catalog_item__remote_deleted_at__isnull=True,
-                    catalog_offer__catalog_item__toconline_id__isnull=False,
-                )
-            ),
-            pk=kwargs["pk"],
-            is_published=True,
-            catalog_offer__is_active=True,
-            catalog_offer__is_public=True,
-            catalog_offer__is_standalone=True,
-            catalog_offer__catalog_item__is_active=True,
-            catalog_offer__catalog_type__is_active=True,
+            available_standalone_offerings(require_online_price=False), pk=kwargs["pk"]
         )
         return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        if activity_base_price_error(self.offering.catalog_item):
+            raise Http404
+        return super().get(request, *args, **kwargs)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
@@ -231,6 +449,7 @@ class PurchaseServiceView(EntitlementCheckoutMixin, CustomerRequiredMixin, FormV
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["offering"] = self.offering
+        context["no_pets"] = not context["form"].fields["pet"].queryset.exists()
         return context
 
     def form_valid(self, form):
@@ -298,14 +517,23 @@ class ActivityAddOnPurchaseView(
             status=ReservationStatus.BOOKED,
         )
         self.offering = get_object_or_404(
-            available_activity_add_ons(self.reservation),
+            available_activity_add_ons(self.reservation, require_online_price=False),
             pk=offering_pk,
+        )
+        pending_id = (
+            self.reservation.add_on_entitlements.filter(
+                offering=self.offering,
+                status=EntitlementStatus.PENDING,
+            )
+            .values_list("pk", flat=True)
+            .first()
         )
         try:
             validate_activity_add_on_purchase(
                 reservation=self.reservation,
                 offering=self.offering,
                 customer=self.customer,
+                exclude_entitlement_id=pending_id,
             )
         except ActivityAddOnError as exc:
             raise Http404 from exc
@@ -315,6 +543,31 @@ class ActivityAddOnPurchaseView(
         return super().get(request, *args, **kwargs)
 
     def post(self, request, *args, **kwargs):
+        confirmation = request.POST.get("checkout_review", "")
+        try:
+            data = signing.loads(confirmation, salt="activity-checkout", max_age=604800)
+            if (
+                data["audience"]
+                == checkout_scope_revision(
+                    {
+                        "actor": request.user.pk,
+                        "customer": self.customer.pk,
+                    }
+                )
+                and ActivityCheckoutIntent.objects.filter(
+                    token=UUID(data["intent"]),
+                    entitlement__customer=self.customer,
+                    entitlement__offering_id=kwargs["offering_pk"],
+                    entitlement__source_activity_reservation_id=kwargs["reservation_pk"],
+                )
+                .exclude(entitlement__status=EntitlementStatus.PENDING)
+                .exists()
+            ):
+                if request.user.is_staff:
+                    return redirect("backoffice:user_detail", pk=self.customer.user_id)
+                return redirect("activities:portal")
+        except (signing.BadSignature, KeyError, TypeError, ValueError):
+            pass
         self._load_purchase_context(kwargs["reservation_pk"], kwargs["offering_pk"])
         return super().post(request, *args, **kwargs)
 
@@ -351,19 +604,48 @@ class ActivityPortalView(CustomerRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["entitlements"] = with_credit_balance(
-            ServiceEntitlement.objects.filter(customer=self.customer).select_related(
-                "pet",
-                "offering__catalog_offer__catalog_item",
-                "offering__catalog_offer__catalog_type",
-                "offering__catalog_offer__level",
+        now = timezone.now()
+        context["entitlements"] = with_customer_payment_history(
+            with_credit_balance(
+                ServiceEntitlement.objects.filter(customer=self.customer).select_related(
+                    "customer",
+                    "pet",
+                    "offering__catalog_offer__catalog_item",
+                    "offering__catalog_offer__catalog_type",
+                    "offering__catalog_offer__level",
+                    "source_activity_reservation__session",
+                )
             )
         )
-        context["reservations"] = ActivityReservation.objects.filter(
-            entitlement__customer=self.customer,
-            status=ReservationStatus.BOOKED,
-            session__starts_at__gte=timezone.now(),
-        ).select_related("session", "pet", "entitlement")[:10]
+        for entitlement in context["entitlements"]:
+            entitlement.customer_payment = customer_payment(entitlement, self.request.user, now=now)
+        active_entitlements, other_entitlements = partition_customer_plans(
+            context["entitlements"], self.customer
+        )
+        context["active_entitlements"] = active_entitlements
+        context["other_entitlements"] = other_entitlements
+        context["entitlements"] = active_entitlements + other_entitlements
+        context["has_schedule_plans"] = any(
+            getattr(entitlement, "booking_url", None) for entitlement in active_entitlements
+        )
+        context["reservations"] = (
+            ActivityReservation.objects.filter(
+                Q(status=ReservationStatus.BOOKED)
+                | Q(
+                    status=ReservationStatus.CANCELLED,
+                    entitlement__status=EntitlementStatus.CANCELLED,
+                ),
+                entitlement__customer=self.customer,
+                session__starts_at__gte=now,
+            )
+            .select_related("session__catalog_type", "pet", "entitlement")
+            .prefetch_related(active_trainer_prefetch("session__trainers"))
+            .order_by("status", "session__starts_at", "pk")[:10]
+        )
+        for reservation in context["reservations"]:
+            reservation.access_warning = reservation_access_warning(
+                reservation.entitlement, reservation.session.starts_at
+            )
         context["fulfilments"] = (
             ServiceFulfilment.objects.filter(
                 Q(entitlement__customer=self.customer)
@@ -384,6 +666,7 @@ class ActivityPortalView(CustomerRequiredMixin, TemplateView):
 class FlexibleServiceRequestView(CustomerRequiredMixin, FormView):
     template_name = "activities/fulfilment_request.html"
     form_class = FlexibleServiceRequestForm
+    request_token_salt = "activities.flexible-service-request"
 
     def dispatch(self, request, *args, **kwargs):
         self.entitlement = get_object_or_404(
@@ -399,12 +682,34 @@ class FlexibleServiceRequestView(CustomerRequiredMixin, FormView):
             raise Http404
         return super().dispatch(request, *args, **kwargs)
 
+    def get_initial(self):
+        initial = super().get_initial()
+        initial["request_token"] = signing.dumps(
+            [self.entitlement.pk, self.entitlement.customer_id, self.request.user.pk, str(uuid4())],
+            salt=self.request_token_salt,
+        )
+        return initial
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["entitlement"] = self.entitlement
         return context
 
     def form_valid(self, form):
+        try:
+            entitlement_id, customer_id, actor_id, token = signing.loads(
+                form.cleaned_data["request_token"], salt=self.request_token_salt
+            )
+            if (entitlement_id, customer_id, actor_id) != (
+                self.entitlement.pk,
+                self.entitlement.customer_id,
+                self.request.user.pk,
+            ):
+                raise ValueError
+            token = UUID(str(token))
+        except (signing.BadSignature, TypeError, ValueError):
+            form.add_error("request_token", _("Open a new service request form and try again."))
+            return self.form_invalid(form)
         try:
             request_entitlement_fulfilment(
                 self.entitlement,
@@ -413,9 +718,10 @@ class FlexibleServiceRequestView(CustomerRequiredMixin, FormView):
                 preferred_time=form.cleaned_data.get("preferred_time"),
                 customer_notes=form.cleaned_data.get("customer_notes", ""),
                 actor=self.request.user,
+                request_token=token,
             )
         except ServiceFulfilmentError as exc:
-            form.add_error(None, exc.messages[0])
+            form.add_error("request_token" if exc.code == "request_token" else None, exc)
             return self.form_invalid(form)
         messages.success(self.request, _("The service request was sent to the team."))
         return redirect("activities:portal")
@@ -462,37 +768,20 @@ class ActivityDocumentListView(CustomerRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["purchase_documents"] = (
-            ServiceEntitlement.objects.filter(
-                customer=self.customer,
-                offering_mode_snapshot__in=("one_off", "pack"),
-            )
-            .exclude(toconline_sale_document_id="")
-            .select_related("pet", "offering")
-        )
-        context["purchase_refund_documents"] = (
-            EntitlementRefund.objects.filter(
-                entitlement__customer=self.customer,
-                status="refunded",
-            )
-            .exclude(toconline_amend_document_id="")
-            .select_related("entitlement__pet", "entitlement__offering")
-        )
-        context["subscription_cycles"] = (
-            SubscriptionCycle.objects.filter(
-                entitlement__customer=self.customer,
-            )
-            .exclude(toconline_sale_document_id="")
-            .select_related(
-                "entitlement__pet",
-                "entitlement__offering",
-            )
-        )
+        from activities.customer_documents import customer_documents
+
+        context["documents"] = customer_documents(self.customer)
         return context
 
 
 class ActivityDocumentDownloadView(LoginRequiredMixin, View):
     document_field = "toconline_sale_document_id"
+
+    def document_identity(self, cycle):
+        return activity_sale_identity(cycle.entitlement, cycle=cycle)
+
+    def filename(self, cycle):
+        return f"olhocao-subscription-{cycle.pk}.pdf"
 
     def get(self, request, pk):
         cycle = get_object_or_404(
@@ -507,14 +796,27 @@ class ActivityDocumentDownloadView(LoginRequiredMixin, View):
         return _download_activity_document(
             request,
             document_id=document_id,
-            filename=f"olhocao-subscription-{cycle.pk}.pdf",
-            entitlement_id=cycle.entitlement_id,
+            identity=lambda: self.document_identity(cycle),
+            filename=self.filename(cycle),
             customer_user_id=cycle.entitlement.customer.user_id,
         )
 
 
 class ActivityCreditNoteDownloadView(ActivityDocumentDownloadView):
     document_field = "toconline_amend_document_id"
+
+    def document_identity(self, cycle):
+        identity, _ = credit_identity(
+            toconline_gateway,
+            cycle.toconline_sale_document_id,
+            activity_sale_identity(cycle.entitlement, cycle=cycle),
+            activity_cycle_credit_reference(cycle),
+            cycle.refund_amount_eur,
+        )
+        return identity
+
+    def filename(self, cycle):
+        return f"olhocao-subscription-credit-{cycle.pk}.pdf"
 
 
 class PurchaseDocumentDownloadView(LoginRequiredMixin, View):
@@ -531,8 +833,8 @@ class PurchaseDocumentDownloadView(LoginRequiredMixin, View):
         return _download_activity_document(
             request,
             document_id=entitlement.toconline_sale_document_id,
+            identity=lambda: activity_sale_identity(entitlement),
             filename=f"olhocao-service-{entitlement.pk}.pdf",
-            entitlement_id=entitlement.pk,
             customer_user_id=entitlement.customer.user_id,
         )
 
@@ -549,11 +851,22 @@ class PurchaseRefundDocumentDownloadView(LoginRequiredMixin, View):
             raise Http404
         if not refund.toconline_amend_document_id:
             raise Http404
+
+        def document_identity():
+            identity, _ = credit_identity(
+                toconline_gateway,
+                entitlement.toconline_sale_document_id,
+                activity_sale_identity(entitlement),
+                activity_refund_reference(refund),
+                refund.amount_eur,
+            )
+            return identity
+
         return _download_activity_document(
             request,
             document_id=refund.toconline_amend_document_id,
+            identity=document_identity,
             filename=f"olhocao-service-refund-{refund.pk}.pdf",
-            entitlement_id=entitlement.pk,
             customer_user_id=entitlement.customer.user_id,
         )
 
@@ -562,80 +875,242 @@ def _download_activity_document(
     request,
     *,
     document_id,
+    identity,
     filename,
-    entitlement_id,
     customer_user_id,
 ):
     try:
-        response = HttpResponse(
-            toconline_gateway.download_sales_document(document_id),
-            content_type="application/pdf",
+        return fiscal_document_pdf_response(
+            request,
+            toconline_gateway,
+            document_id,
+            identity(),
+            filename=filename,
         )
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
-        return response
-    except Exception:
-        logger.exception(
-            "Could not download activity TOConline document",
-            extra={"entitlement_id": entitlement_id},
-        )
-        messages.error(request, _("Could not retrieve the PDF document."))
+    except Exception as exc:
         if request.user.is_staff:
-            return redirect("backoffice:user_detail", pk=customer_user_id)
-        return redirect("activities:documents")
-
-
-class SessionListView(CustomerRequiredMixin, ListView):
-    template_name = "activities/session_list.html"
-    context_object_name = "sessions"
-    paginate_by = 20
-
-    def get_queryset(self):
-        sessions = list(
-            ActivitySession.objects.filter(
-                starts_at__gt=timezone.now(),
-                is_cancelled=False,
+            return fiscal_document_pdf_unavailable(
+                request, exc, "backoffice:user_detail", pk=customer_user_id
             )
-            .select_related("catalog_type")
-            .prefetch_related("eligible_levels", "trainers")
-            .annotate(
-                reserved_places_value=Count(
-                    "reservations",
-                    filter=Q(reservations__status__in=RESERVED_PLACE_STATUSES),
-                )
-            )
-            .order_by("starts_at", "pk")
+        return fiscal_document_pdf_unavailable(request, exc, "activities:documents")
+
+
+class BookingScheduleMixin(CustomerRequiredMixin):
+    conflicting_entitlement_id = None
+
+    @cached_property
+    def owned_entitlements(self):
+        return ServiceEntitlement.objects.filter(
+            customer=self.customer, pet__owner=self.customer, pet__deleted_at__isnull=True
         )
-        for session in sessions:
-            session.closure_message = closure_reason(
-                session.catalog_type,
-                session.starts_at,
-                session.ends_at,
-            )
-        return sessions
+
+    @property
+    def has_entitlement_scope(self):
+        return self.conflicting_entitlement_id is not None or "entitlement" in self.request.GET
+
+    @property
+    def scoped_entitlement_id(self):
+        return self.conflicting_entitlement_id or schedule_pk(self.request.GET.get("entitlement"))
+
+    @property
+    def scoped_entitlements(self):
+        if self.has_entitlement_scope:
+            return self.owned_entitlements.filter(pk=self.scoped_entitlement_id)
+        return self.owned_entitlements
+
+    def entitlements_with_credit(self, queryset):
+        return with_credit_balance(queryset.select_related("pet"))
+
+    @cached_property
+    def scoped_entitlement(self):
+        if self.has_entitlement_scope:
+            return self.entitlements_with_credit(self.scoped_entitlements).first()
+        return None
 
 
-class ReserveSessionView(CustomerRequiredMixin, FormView):
+class SessionListView(BookingScheduleMixin, TemplateView):
+    template_name = "activities/session_list.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            selected_entitlement=self.scoped_entitlement,
+            groups=[],
+            bookable_plans=False,
+            back_url=reverse("activities:portal"),
+        )
+        if self.has_entitlement_scope:
+            if self.scoped_entitlement is None or not self.scoped_entitlement.has_access:
+                context["schedule_message"] = _("This service or pack is unavailable.")
+                return context
+            entitlements = [self.scoped_entitlement]
+        else:
+            entitlements = [
+                entitlement
+                for entitlement in self.entitlements_with_credit(
+                    self.owned_entitlements.filter(
+                        offering__catalog_offer__catalog_type__workflow__in=(
+                            CatalogWorkflow.FULL_DAY_SLOT,
+                            CatalogWorkflow.TIMED_SLOT,
+                        )
+                    )
+                )
+                if entitlement.has_access
+            ]
+            if not entitlements:
+                context["schedule_message"] = _("You do not have a plan that can book sessions.")
+                return context
+
+        entitlement_id = self.scoped_entitlement.pk if self.scoped_entitlement else None
+        now = timezone.now()
+        today = timezone.localdate(now)
+        selected_key = self.request.GET.get("group")
+        sessions = sessions_with_booking_details().filter(
+            catalog_type_id__in={plan.catalog_type_reference for plan in entitlements},
+        )
+        horizon = booking_horizon(entitlements)
+        if horizon:
+            sessions = sessions.filter(starts_at__lt=end_of_day(horizon))
+        if selected_key:
+            sessions = sessions.filter(starts_at__gte=start_of_day(today.replace(day=1)))
+        else:
+            sessions = sessions.filter(starts_at__gt=now, is_cancelled=False)
+
+        group_slots = defaultdict(dict)
+        group_bookable = defaultdict(list)
+        for session, availability in session_availability(sessions, entitlements, now=now).items():
+            key = activity_group_key(session)
+            group_slots[key][session] = availability
+            if availability.options:
+                group_bookable[key].append(session)
+        groups = {
+            key: {
+                "key": key,
+                "title": sessions[0].title,
+                "catalog_type": sessions[0].catalog_type,
+                "next_session": sessions[0],
+                "day_count": len({timezone.localdate(session.starts_at) for session in sessions}),
+                "url": schedule_url(entitlement=entitlement_id, group=key),
+            }
+            for key, sessions in group_bookable.items()
+        }
+        groups_url = schedule_url(entitlement=entitlement_id)
+        context.update(groups=list(groups.values()), schedule_url=groups_url, bookable_plans=True)
+        if not selected_key:
+            if not groups:
+                context["schedule_message"] = _("There are no bookable sessions for your plans.")
+            return context
+
+        context["back_url"] = groups_url
+        if selected_key not in group_slots:
+            context["schedule_message"] = _("There are no bookable times for this activity.")
+            return context
+
+        selected_slots = group_slots[selected_key]
+        if selected_key in groups:
+            selected_group = groups[selected_key]
+        else:
+            known_session = next(iter(selected_slots))
+            selected_group = {
+                "key": selected_key,
+                "title": known_session.title,
+                "catalog_type": known_session.catalog_type,
+                "next_session": None,
+                "day_count": 0,
+                "url": schedule_url(entitlement=entitlement_id, group=selected_key),
+            }
+        context.update(
+            selected_group=selected_group,
+            **group_calendar(
+                selected_slots,
+                self.request.GET,
+                entitlement_id=entitlement_id,
+                key=selected_key,
+                today=today,
+            ),
+        )
+        return context
+
+
+class ReserveSessionView(BookingScheduleMixin, FormView):
     template_name = "activities/reserve.html"
     form_class = ReserveSessionForm
 
-    def dispatch(self, request, *args, **kwargs):
-        self.session = get_object_or_404(
-            ActivitySession,
-            pk=kwargs["pk"],
-            starts_at__gt=timezone.now(),
-            is_cancelled=False,
+    @cached_property
+    def session(self):
+        return sessions_with_booking_details().filter(pk=self.kwargs["pk"]).first()
+
+    @cached_property
+    def matching_entitlements(self):
+        if self.session is None:
+            return ServiceEntitlement.objects.none()
+        return self.scoped_entitlements.filter(catalog_type_reference=self.session.catalog_type_id)
+
+    @cached_property
+    def available_entitlements(self):
+        if self.session is None:
+            return []
+        entitlements = (
+            [self.scoped_entitlement]
+            if self.scoped_entitlement
+            else self.entitlements_with_credit(self.matching_entitlements)
         )
-        return super().dispatch(request, *args, **kwargs)
+        options = booking_options([self.session], entitlements, now=timezone.now())
+        return options.get(self.session, [])
+
+    @property
+    def selected_entitlement(self):
+        if self.scoped_entitlement is not None:
+            return self.scoped_entitlement
+        if len(self.available_entitlements) == 1:
+            return self.available_entitlements[0]
+        return None
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs.update(customer=self.customer, session=self.session)
+        kwargs.update(
+            booking_options=self.available_entitlements,
+            submission_queryset=self.matching_entitlements,
+            selected_entitlement=self.selected_entitlement,
+        )
         return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["session"] = self.session
+        can_book = bool(self.available_entitlements)
+        booking_message = ""
+        if not can_book:
+            form = context["form"]
+            booking_message = next(
+                iter(form.non_field_errors() or form.errors.get("entitlement", [])),
+                _("This session is no longer available."),
+            )
+        query = {}
+        if self.selected_entitlement is not None:
+            query["entitlement"] = self.selected_entitlement.pk
+        if self.session is not None:
+            query.update(
+                group=activity_group_key(self.session),
+                date=timezone.localdate(self.session.starts_at),
+                month=timezone.localdate(self.session.starts_at).replace(day=1),
+                trainer=schedule_pk(self.request.GET.get("trainer")),
+            )
+        context.update(
+            session=self.session,
+            selected_entitlement=self.selected_entitlement,
+            can_book=can_book,
+            booking_message=booking_message,
+            schedule_url=schedule_url(**query),
+            confirmation_url=(
+                schedule_url(session=self.session.pk, **query) if self.session else ""
+            ),
+        )
         return context
+
+    def render_to_response(self, context, **response_kwargs):
+        return super().render_to_response(
+            context, status=404 if self.session is None else 200, **response_kwargs
+        )
 
     def form_valid(self, form):
         entitlement = form.cleaned_data["entitlement"]
@@ -649,6 +1124,15 @@ class ReserveSessionView(CustomerRequiredMixin, FormView):
                 notes=form.cleaned_data["notes"],
             )
         except ActivityReservationError as exc:
+            self.conflicting_entitlement_id = entitlement.pk
+            for field in (
+                "session",
+                "scoped_entitlement",
+                "matching_entitlements",
+                "available_entitlements",
+            ):
+                self.__dict__.pop(field, None)
+            form = self.get_form()
             form.add_error(None, exc.messages[0])
             return self.form_invalid(form)
         messages.success(self.request, _("Session booked."))
@@ -656,21 +1140,62 @@ class ReserveSessionView(CustomerRequiredMixin, FormView):
 
 
 class CancelReservationView(CustomerRequiredMixin, View):
-    def post(self, request, pk):
-        reservation = get_object_or_404(
-            ActivityReservation,
+    def get_reservation(self, pk):
+        return get_object_or_404(
+            ActivityReservation.objects.select_related(
+                "session__catalog_type", "entitlement", "pet"
+            ),
             pk=pk,
             entitlement__customer=self.customer,
         )
+
+    def get(self, request, pk):
+        reservation = self.get_reservation(pk)
+        session = reservation.session
+        entitlement = reservation.entitlement
+        now = timezone.now()
+        deadline = reservation_cancellation_deadline(session, entitlement)
+        can_cancel = reservation.status == ReservationStatus.BOOKED and session.starts_at > now
+        return render(
+            request,
+            "activities/reservation_cancel.html",
+            {
+                "reservation": reservation,
+                "can_cancel": can_cancel,
+                "past_deadline": now > deadline,
+                "credit_return_expected": (
+                    can_cancel
+                    and now <= deadline
+                    and can_return_cancelled_reservation_credit(entitlement)
+                ),
+            },
+        )
+
+    def post(self, request, pk):
+        reservation = self.get_reservation(pk)
         try:
-            _, credit_returned = cancel_reservation(reservation, actor=request.user)
+            cancelled, credit_returned = cancel_reservation(reservation, actor=request.user)
         except ActivityReservationError as exc:
             messages.error(request, exc.messages[0])
         else:
-            message = _("Reservation cancelled and the pack credit was returned.")
-            if not credit_returned:
-                message = _("Reservation cancelled. The cancellation deadline had passed.")
-            messages.success(request, message)
+            if credit_returned is None:
+                if cancelled.status in {
+                    ReservationStatus.CANCELLED,
+                    ReservationStatus.LATE_CANCELLED,
+                }:
+                    messages.info(request, _("This booking has already been cancelled."))
+                else:
+                    messages.error(
+                        request, _("This booking cannot be cancelled in its current state.")
+                    )
+            elif cancelled.status == ReservationStatus.LATE_CANCELLED:
+                messages.success(
+                    request, _("Reservation cancelled. The cancellation deadline had passed.")
+                )
+            elif credit_returned:
+                messages.success(request, _("Reservation cancelled and the use was returned."))
+            else:
+                messages.success(request, _("Reservation cancelled."))
         return redirect("activities:portal")
 
 
@@ -680,8 +1205,9 @@ class CancelSubscriptionView(CustomerRequiredMixin, View):
             ServiceEntitlement.objects.select_related("offering"),
             pk=pk,
             customer=self.customer,
-            offering__mode="subscription",
+            offering_mode_snapshot=OfferingMode.SUBSCRIPTION,
             status__in=(
+                EntitlementStatus.PENDING,
                 EntitlementStatus.ACTIVE,
                 EntitlementStatus.PAST_DUE,
                 EntitlementStatus.CANCEL_AT_PERIOD_END,
@@ -697,7 +1223,12 @@ class CancelSubscriptionView(CustomerRequiredMixin, View):
             )
             messages.error(request, str(exc))
         else:
-            messages.success(request, _("The subscription will not renew again."))
+            if entitlement.status == EntitlementStatus.PENDING:
+                messages.success(
+                    request, _("The pending subscription authorisation was cancelled.")
+                )
+            else:
+                messages.success(request, _("The subscription will not renew again."))
         return redirect("activities:portal")
 
 
@@ -706,7 +1237,46 @@ class PaymentReturnView(CustomerRequiredMixin, DetailView):
     context_object_name = "entitlement"
 
     def get_queryset(self):
-        return ServiceEntitlement.objects.filter(customer=self.customer).select_related(
-            "pet",
-            "offering__catalog_offer__catalog_item",
+        return with_customer_payment_history(
+            with_credit_balance(
+                ServiceEntitlement.objects.filter(customer=self.customer).select_related(
+                    "customer",
+                    "pet",
+                    "offering__catalog_offer__catalog_type",
+                    "source_activity_reservation__session",
+                )
+            )
         )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        active_plans, _ = partition_customer_plans([self.object], self.customer)
+        context["active_plan"] = bool(active_plans)
+        self.object.customer_payment = customer_payment(
+            self.object, self.request.user, now=timezone.now()
+        )
+        context["payment"] = self.object.customer_payment
+        return context
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        if not can_check_customer_payment(self.object, request.user):
+            raise Http404
+        try:
+            checked = reconcile_activity_payment_if_due(self.object, lookup_by_reference=True)
+        except PaymentGatewayError:
+            logger.warning(
+                "Could not verify an activity payment requested by the customer",
+                extra={"entitlement_id": self.object.pk},
+            )
+            messages.warning(
+                request, _("We could not verify the payment right now. Please try again shortly.")
+            )
+        else:
+            if checked:
+                messages.success(request, _("Payment status checked."))
+            else:
+                messages.info(
+                    request, _("The payment was checked recently. Please try again in a minute.")
+                )
+        return redirect("activities:payment_return", pk=self.object.pk)

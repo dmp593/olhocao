@@ -1,6 +1,9 @@
-{% if errors %}
-  <div class="ui-alert ui-alert-danger" role="alert">
+{% load form_feedback %}
+{% if form %}
+  {% include "ui/error_summary.html" with form=form title=title focus=focus only %}
+{% elif errors %}
+  <div class="ui-alert ui-alert-danger" role="alert"{% if focus %} tabindex="-1" data-error-focus{% endif %}>
     <p class="font-bold">{{ title }}</p>
-    <div class="mt-1">{{ errors }}</div>
+    <div class="mt-1">{{ errors|form_error_list }}</div>
   </div>
 {% endif %}

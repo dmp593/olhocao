@@ -11,10 +11,12 @@
   <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
     <form method="post" class="ui-card">
       {% csrf_token %}
+      {{ form.request_token }}
+      {{ form.request_token.errors }}
       {% trans "The refund could not be requested" as form_error_title %}
       {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
 
-      <div class="grid gap-4 rounded-2xl bg-primary-50 p-5 sm:grid-cols-3">
+      <div class="grid min-w-0 gap-4 rounded-2xl bg-primary-50 p-4 [overflow-wrap:anywhere] sm:grid-cols-3 sm:p-5">
         <div>
           <p class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Captured payment" %}</p>
           <p class="mt-1 text-xl font-bold text-primary-950">{{ payment.amount_eur|floatformat:2 }}€</p>

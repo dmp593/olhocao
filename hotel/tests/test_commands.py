@@ -16,7 +16,9 @@ from hotel.models import (
     PaymentAttempt,
     PaymentStatus,
 )
+from hotel.services.payments import PaymentGatewayUnavailable
 from hotel.tests.factories import create_account, create_booking, create_catalog_item
+from hotel.tests.test_payments import FakeNotificationClient
 
 
 class PaymentRecoveryCommandTests(TestCase):
@@ -36,6 +38,78 @@ class PaymentRecoveryCommandTests(TestCase):
                 "updated_at",
             )
         )
+
+    @patch("hotel.management.commands.reconcile_hotel_payments.refresh_payment_attempt")
+    def test_hotel_reconciliation_rotates_batches_even_if_the_oldest_request_fails(self, refresh):
+        now = timezone.now()
+        older = PaymentAttempt.objects.create(
+            booking=self.booking,
+            merchant_reference="old-unchecked-payment",
+            provider_link_id="old-link",
+            status=PaymentStatus.FAILED,
+            amount_eur=Decimal("20.00"),
+        )
+        later = PaymentAttempt.objects.create(
+            booking=self.booking,
+            merchant_reference="new-unchecked-payment",
+            provider_link_id="new-link",
+            status=PaymentStatus.FAILED,
+            amount_eur=Decimal("20.00"),
+        )
+        PaymentAttempt.objects.filter(pk=older.pk).update(created_at=now - timedelta(hours=2))
+        PaymentAttempt.objects.filter(pk=later.pk).update(created_at=now - timedelta(hours=1))
+        refresh.side_effect = [PaymentGatewayUnavailable, later]
+
+        for _ in range(2):
+            call_command("reconcile_hotel_payments", limit=1, stdout=StringIO())
+
+        self.assertEqual([call.args[0].pk for call in refresh.call_args_list], [older.pk, later.pk])
+        older.refresh_from_db()
+        later.refresh_from_db()
+        self.assertIsNotNone(older.last_reconciled_at)
+        self.assertGreaterEqual(later.last_reconciled_at, older.last_reconciled_at)
+
+    @patch("hotel.services.payments._send_unexpected_payment_notice")
+    @patch("hotel.services.payments._issue_document_without_reverting_payment")
+    @patch("hotel.services.payments.EasypayClient")
+    def test_hotel_reconciliation_refunds_late_capture_without_reopening_cancelled_booking(
+        self,
+        gateway,
+        issue_document,
+        send_notice,
+    ):
+        self.booking.status = BookingStatus.CANCELLED
+        self.booking.save(update_fields=("status", "updated_at"))
+        expired = PaymentAttempt.objects.create(
+            booking=self.booking,
+            merchant_reference="recently-cancelled-payment",
+            provider_link_id="recently-cancelled-link",
+            status=PaymentStatus.CANCELLED,
+            amount_eur=self.booking.total_price_eur,
+            expires_at=timezone.now() - timedelta(hours=1),
+        )
+        obsolete = PaymentAttempt.objects.create(
+            booking=self.booking,
+            merchant_reference="long-expired-payment",
+            provider_link_id="long-expired-link",
+            status=PaymentStatus.EXPIRED,
+            amount_eur=self.booking.total_price_eur,
+            expires_at=timezone.now() - timedelta(days=7),
+        )
+        PaymentAttempt.objects.filter(pk=obsolete.pk).update(updated_at=obsolete.expires_at)
+        provider = FakeNotificationClient(expired, link_status="CANCELLED")
+        provider.link = {"id": expired.provider_link_id, "status": "CANCELLED"}
+        gateway.return_value = provider
+
+        call_command("reconcile_hotel_payments", stdout=StringIO())
+
+        self.booking.refresh_from_db()
+        expired.refresh_from_db()
+        obsolete.refresh_from_db()
+        self.assertEqual(self.booking.status, BookingStatus.CANCELLED)
+        self.assertEqual(expired.status, PaymentStatus.REFUND_PENDING)
+        self.assertEqual(len(provider.refund_requests), 1)
+        self.assertIsNone(obsolete.last_reconciled_at)
 
     @patch("hotel.management.commands.retry_easypay_refunds.request_refund")
     def test_failed_duplicate_payment_refund_is_retried_for_a_paid_booking(
@@ -150,7 +224,7 @@ class PaymentRecoveryCommandTests(TestCase):
             booking=self.booking,
             merchant_reference="confirmed-refund",
             provider_capture_id="confirmed-capture",
-            amount_eur=Decimal("20.00"),
+            amount_eur=self.booking.total_price_eur,
             status=PaymentStatus.REFUNDED,
             refund_amount_eur=Decimal("17.00"),
             refund_reference="confirmed-refund-reference",

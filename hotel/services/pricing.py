@@ -4,7 +4,13 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from discounts.models import DiscountSource, PurchaseKind, SaleChannel
+from discounts.models import (
+    DiscountSource,
+    PromotionRedemption,
+    PurchaseKind,
+    RedemptionStatus,
+    SaleChannel,
+)
 from discounts.services import (
     DiscountLine,
     PromotionUnavailable,
@@ -24,6 +30,8 @@ from hotel.models import (
     BookingStatus,
     PaymentStatus,
 )
+from hotel.services.checkout_prices import booking_checkout_total_error, booking_currency_error
+from hotel.services.payment_lifecycle import booking_sale_requires_review
 from hotel.services.payments import (
     MINIMUM_ONLINE_PAYMENT_EUR,
     EasypayClient,
@@ -51,21 +59,24 @@ def review_discount_lines(review):
     lines = []
     for pet in review.pets:
         stay_item = review.stay.catalog_item
-        lines.append(
-            DiscountLine(
-                key=f"stay:{pet.pk}",
-                amount_eur=stay_item.unit_price_eur * review.duration,
-                sale_channel=SaleChannel.DATE_RANGE,
-                catalog_type_id=review.stay.catalog_type_id,
-                catalog_level_id=review.stay.level_id,
-                catalog_offer_id=review.stay.pk,
-                pet_id=pet.pk,
-                breed=pet.breed,
-                service_start=review.start_date,
-                service_end=review.end_date,
+        if stay_item.unit_price_eur:
+            lines.append(
+                DiscountLine(
+                    key=f"stay:{pet.pk}",
+                    amount_eur=stay_item.unit_price_eur * review.duration,
+                    sale_channel=SaleChannel.DATE_RANGE,
+                    catalog_type_id=review.stay.catalog_type_id,
+                    catalog_level_id=review.stay.level_id,
+                    catalog_offer_id=review.stay.pk,
+                    pet_id=pet.pk,
+                    breed=pet.breed,
+                    service_start=review.start_date,
+                    service_end=review.end_date,
+                )
             )
-        )
         for service_data in review.pets_services[str(pet.pk)]["services"]:
+            if not service_data["total_price"]:
+                continue
             service = service_data["service"]
             lines.append(
                 DiscountLine(
@@ -85,11 +96,12 @@ def review_discount_lines(review):
     return tuple(lines)
 
 
-def preview_booking_promotion(review, *, customer, code):
+def preview_booking_promotion(review, *, customer, code, lock=False):
     return quote_promotion(
         code,
         customer=customer,
         lines=review_discount_lines(review),
+        lock=lock,
     )
 
 
@@ -99,21 +111,24 @@ def booking_discount_lines(booking):
         "services__catalog_offer"
     )
     for stay in stays:
-        lines.append(
-            DiscountLine(
-                key=f"stay:{stay.pk}",
-                amount_eur=stay.gross_accommodation_price_eur,
-                sale_channel=SaleChannel.DATE_RANGE,
-                catalog_type_id=stay.catalog_type_reference,
-                catalog_level_id=stay.catalog_level_reference,
-                catalog_offer_id=stay.catalog_offer_id,
-                pet_id=stay.pet_id,
-                breed=stay.pet.breed,
-                service_start=stay.start_date,
-                service_end=stay.end_date,
+        if stay.gross_accommodation_price_eur:
+            lines.append(
+                DiscountLine(
+                    key=f"stay:{stay.pk}",
+                    amount_eur=stay.gross_accommodation_price_eur,
+                    sale_channel=SaleChannel.DATE_RANGE,
+                    catalog_type_id=stay.catalog_type_reference,
+                    catalog_level_id=stay.catalog_level_reference,
+                    catalog_offer_id=stay.catalog_offer_id,
+                    pet_id=stay.pet_id,
+                    breed=stay.pet.breed,
+                    service_start=stay.start_date,
+                    service_end=stay.end_date,
+                )
             )
-        )
         for service in stay.services.all():
+            if not service.gross_total_price_eur:
+                continue
             lines.append(
                 DiscountLine(
                     key=f"service:{service.pk}",
@@ -133,18 +148,90 @@ def booking_discount_lines(booking):
 
 
 @transaction.atomic
-def apply_promotion_to_booking(booking, code, *, actor=None):
-    locked_booking = (
-        Booking.objects.select_for_update().select_related("customer").get(pk=booking.pk)
+def ensure_booking_promotion_is_held(booking):
+    """Reclaim a released code only when the booked commercial terms still match."""
+    if booking.discount_source != DiscountSource.PROMOTION:
+        return
+    reference = booking_purchase_reference(booking)
+    existing = (
+        PromotionRedemption.objects.select_for_update()
+        .filter(
+            active_purchase_reference=reference,
+            status__in=(RedemptionStatus.RESERVED, RedemptionStatus.CONSUMED),
+        )
+        .first()
     )
+    if existing is not None:
+        if existing.promotion_id != booking.promotion_id:
+            raise PromotionUnavailable(_("The original discount has changed."))
+        return
+
+    stays = booking.stays.select_related("catalog_offer__catalog_item").prefetch_related(
+        "services__catalog_offer__catalog_item"
+    )
+    booked_lines = {f"stay:{stay.pk}": stay for stay in stays}
+    booked_lines.update(
+        {f"service:{extra.pk}": extra for stay in stays for extra in stay.services.all()}
+    )
+    for line in booked_lines.values():
+        offer = line.catalog_offer
+        item = offer.catalog_item
+        if (
+            not offer.is_active
+            or not item.is_active
+            or item.pk != line.catalog_item_id
+            or item.unit_price_eur != line.unit_price_eur_snapshot
+            or item.currency != line.currency_snapshot
+        ):
+            raise PromotionUnavailable(_("The original booking price or service has changed."))
+
+    quote, _redemption = reserve_promotion(
+        booking.promotion_code_snapshot,
+        customer=booking.customer,
+        lines=booking_discount_lines(booking),
+        purchase_kind=PurchaseKind.HOTEL_BOOKING,
+        purchase_reference=reference,
+    )
+    if (
+        quote.promotion.pk != booking.promotion_id
+        or quote.promotion.discount_type != booking.promotion_discount_type_snapshot
+        or quote.promotion.value != booking.promotion_value_snapshot
+        or quote.total_amount_eur != booking.total_price_eur
+        or any(
+            quote.allocations.get(key, Decimal("0.00")) != line.discount_amount_eur_snapshot
+            for key, line in booked_lines.items()
+        )
+    ):
+        raise PromotionUnavailable(_("The original discount has changed."))
+
+
+@transaction.atomic
+def apply_promotion_to_booking(booking, code, *, actor=None):
+    from hotel.services.bookings import BookingValidationError, ensure_booking_capacity_available
+    from hotel.services.invoicing import (
+        FiscalSettlementPrecisionError,
+        validate_booking_fiscal_lines,
+    )
+
+    locked_booking = Booking.objects.select_for_update().get(pk=booking.pk)
     if locked_booking.status != BookingStatus.PENDING:
         raise PromotionUnavailable(_("A promotion can only be applied before confirmation."))
+    if booking_sale_requires_review(locked_booking):
+        raise PromotionUnavailable(
+            _("The booking cannot be changed while its payment is under review.")
+        )
+    if error := booking_currency_error(locked_booking):
+        raise PromotionUnavailable(error)
     if locked_booking.payment_attempts.exists():
         raise PromotionUnavailable(
             _("The price cannot be changed after a payment link has been created.")
         )
+    try:
+        ensure_booking_capacity_available(locked_booking)
+    except BookingValidationError as exc:
+        raise PromotionUnavailable(str(exc)) from exc
 
-    quote, _redemption = reserve_promotion(
+    quote, redemption = reserve_promotion(
         code,
         customer=locked_booking.customer,
         lines=booking_discount_lines(locked_booking),
@@ -158,8 +245,18 @@ def apply_promotion_to_booking(booking, code, *, actor=None):
                 "payment amount. Please contact the team."
             )
         )
+    if quote.total_amount_eur == 0 and not quote.discount_amount_eur:
+        raise PromotionUnavailable(booking_checkout_total_error(quote.total_amount_eur))
+    try:
+        validate_booking_fiscal_lines(
+            locked_booking,
+            target_total=quote.total_amount_eur,
+            discount_allocation=quote.allocations,
+        )
+    except FiscalSettlementPrecisionError as exc:
+        raise PromotionUnavailable(str(exc)) from exc
     _write_line_allocations(locked_booking, quote.allocations)
-    _write_promotion_snapshot(locked_booking, quote, actor=actor)
+    _write_promotion_snapshot(locked_booking, quote, actor=actor, redemption_id=redemption.pk)
 
     if quote.total_amount_eur == Decimal("0.00"):
         _confirm_complimentary_booking(locked_booking, actor=actor)
@@ -177,6 +274,11 @@ def set_booking_final_price(
     payment_client=None,
 ):
     """Replace the pending booking discount with an audited staff adjustment."""
+    from hotel.services.bookings import BookingValidationError, ensure_booking_capacity_available
+    from hotel.services.invoicing import (
+        FiscalSettlementPrecisionError,
+        validate_booking_fiscal_lines,
+    )
 
     if actor is None or not actor.is_staff:
         raise BookingPriceChangeError(_("Only staff can change a booking price."))
@@ -184,13 +286,17 @@ def set_booking_final_price(
     if len(reason) < 5:
         raise BookingPriceChangeError(_("Explain why this price is being changed."))
 
-    locked_booking = (
-        Booking.objects.select_for_update().select_related("customer").get(pk=booking.pk)
-    )
+    locked_booking = Booking.objects.select_for_update().get(pk=booking.pk)
     if locked_booking.status not in {BookingStatus.PENDING, BookingStatus.COMPLIMENTARY}:
         raise BookingPriceChangeError(
             _("Only unpaid or complimentary bookings can have their price changed.")
         )
+    if booking_sale_requires_review(locked_booking):
+        raise BookingPriceChangeError(
+            _("The booking cannot be changed while its payment is under review.")
+        )
+    if error := booking_currency_error(locked_booking):
+        raise BookingPriceChangeError(error)
     if locked_booking.toconline_sale_document_id or locked_booking.document_status == (
         BookingDocumentStatus.ISSUED
     ):
@@ -218,14 +324,27 @@ def set_booking_final_price(
             )
             % {"amount": MINIMUM_ONLINE_PAYMENT_EUR}
         )
-    if final_price == previous_total:
+    if final_price == previous_total and not (
+        final_price == 0 and locked_booking.status == BookingStatus.PENDING
+    ):
         raise BookingPriceChangeError(_("Choose a different final price."))
-
-    _disable_existing_payment_links(locked_booking, payment_client=payment_client)
-    release_redemption(booking_purchase_reference(locked_booking))
+    if final_price == Decimal("0.00"):
+        try:
+            ensure_booking_capacity_available(locked_booking)
+        except BookingValidationError as exc:
+            raise BookingPriceChangeError(str(exc)) from exc
 
     discount_amount = money(gross_amount - final_price)
     allocations = allocate_discount(booking_discount_lines(locked_booking), discount_amount)
+    try:
+        validate_booking_fiscal_lines(
+            locked_booking, target_total=final_price, discount_allocation=allocations
+        )
+    except FiscalSettlementPrecisionError as exc:
+        raise BookingPriceChangeError(str(exc)) from exc
+
+    _disable_existing_payment_links(locked_booking, payment_client=payment_client)
+    release_redemption(booking_purchase_reference(locked_booking))
     _write_line_allocations(locked_booking, allocations)
     _write_staff_adjustment_snapshot(
         locked_booking,
@@ -316,7 +435,7 @@ def _write_line_allocations(booking, allocations):
         type(services[0]).objects.bulk_update(services, ("discount_amount_eur_snapshot",))
 
 
-def _write_promotion_snapshot(booking, quote, *, actor):
+def _write_promotion_snapshot(booking, quote, *, actor, redemption_id):
     promotion = quote.promotion
     booking.discount_source = DiscountSource.PROMOTION
     booking.promotion = promotion
@@ -342,6 +461,21 @@ def _write_promotion_snapshot(booking, quote, *, actor):
             "discount_applied_at",
             "updated_at",
         )
+    )
+    dates = {
+        "promotion_id": promotion.pk,
+        "promotion_code": promotion.code,
+        "redemption_id": redemption_id,
+        "starts_on": (
+            promotion.service_starts_on.isoformat() if promotion.service_starts_on else None
+        ),
+        "ends_on": promotion.service_ends_on.isoformat() if promotion.service_ends_on else None,
+    }
+    BookingEvent.objects.get_or_create(
+        booking=booking,
+        event_type=BookingEventType.PRICE_ADJUSTED,
+        details__promotion_service_dates__redemption_id=redemption_id,
+        defaults={"actor": actor, "details": {"promotion_service_dates": dates}},
     )
 
 

@@ -1,121 +1,89 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n static %}
 
-{% block title %}{% trans "Optional services" %} | {% trans "Catalog" %}{% endblock %}
+{% block title %}{% trans "Extras" %} | {% trans "Services and prices" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% include "ui/page_header.html" with kicker=_("Catalog") title=_("Optional services") subtitle=_("Choose where customers may add services such as grooming. Configure each destination without duplicating products or prices.") only %}
-  {% include "backoffice/partials/catalog_subnav.html" %}
+  <header class="management-page-heading">
+    <div><h1 class="ui-title">{% trans "Extras" %}</h1></div>
+    {% if target_type and editable_extras %}
+      <button form="optional-service-picker" formaction="{% url 'backoffice:catalog_extra_create' %}" type="submit" name="action" value="begin" class="ui-btn ui-btn-primary" aria-describedby="extra-current-target">{% trans "Create extra for this service" %}</button>
+    {% elif target_type %}
+      {% url 'backoffice:catalog_extra_create' as create_extra_url %}
+      <a href="{{ create_extra_url }}?target={{ form.target.value|urlencode }}" class="ui-btn ui-btn-primary" aria-describedby="extra-current-target">{% trans "Create extra for this service" %}</a>
+    {% else %}
+      <a href="{% url 'backoffice:catalog_extra_create' %}" class="ui-btn ui-btn-primary">{% trans "Create extra" %}</a>
+    {% endif %}
+  </header>
+  {% include "backoffice/partials/catalog_subnav.html" with section="extras" %}
 
-  <section class="ui-card" aria-labelledby="optional-service-destination-title">
-    <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-      <form method="get">
-        <h2 id="optional-service-destination-title" class="font-serif text-xl font-bold text-primary-950">{% trans "1. Choose the destination" %}</h2>
-        <p class="ui-help mt-2">{% trans "Select an entire service type or one specific level. Associations on the whole type are inherited by every level." %}</p>
-        <div class="mt-4 max-w-2xl">
+  {% if form.fields.target.choices %}
+    <section class="ui-card" aria-labelledby="optional-service-destination-title">
+      <h2 class="font-serif text-xl font-bold text-primary-950" id="optional-service-destination-title">{% trans "Assign extras to a service" %}</h2>
+      <form method="get" class="mt-4 flex flex-wrap items-end gap-3">
+        <div class="min-w-0 flex-1">
+          {% if unavailable_target %}<p class="ui-alert ui-alert-warning mb-3" role="alert">{% trans "Choose a valid service destination." %}</p>{% endif %}
           {% include "ui/form_field.html" with field=form.target only %}
         </div>
-        <button class="ui-btn ui-btn-secondary mt-4" type="submit">{% trans "Show optional services" %}</button>
+        <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Show extras" %}</button>
       </form>
-      {% if target_type %}
-        <div class="rounded-2xl bg-accent-50 px-5 py-4 text-sm text-primary-700">
-          <span class="block text-xs font-bold uppercase tracking-wide text-accent-800">{% trans "Editing" %}</span>
-          <strong class="mt-1 block text-base text-primary-950">{{ target_type.name }}{% if target_level %} · {{ target_level.name }}{% else %} · {% trans "Every level" %}{% endif %}</strong>
-        </div>
-      {% endif %}
-    </div>
-  </section>
+    </section>
+  {% else %}
+    {% url 'backoffice:catalog_service_create' as create_service_url %}
+    {% include "ui/empty_state.html" with title=_("No services can accept extras yet") description=_("Create a service that can be booked to offer extras.") action_url=create_service_url action_label=_("New service") only %}
+  {% endif %}
 
   {% if target_type %}
-    <form
-      method="post"
-      class="mt-6"
-      data-optional-service-picker
-      data-initial-ids="{% for offer in selected_optional_services %}{{ offer.pk }}{% if not forloop.last %},{% endif %}{% endfor %}"
-      data-clean-message="{% trans 'No unsaved changes.' %}"
-      data-dirty-message="{% trans 'You have unsaved changes.' %}"
-    >
+    <form method="post" class="ui-card mt-5" id="optional-service-picker" data-optional-service-picker data-initial-ids="{{ saved_optional_service_ids|join:',' }}" data-dirty-message="{% trans 'You have unsaved changes.' %}">
       {% csrf_token %}
       <input type="hidden" name="target" value="{{ form.target.value }}">
-      {% trans "Optional services could not be saved" as form_error_title %}
-      {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
-      {% if form.add_on_ids.errors %}<div class="ui-alert ui-alert-danger mb-5">{{ form.add_on_ids.errors }}</div>{% endif %}
+      <input type="hidden" name="baseline" value="{{ baseline_selection }}">
+      {% include "ui/error_summary.html" with form=form only %}
 
-      <section class="ui-card" aria-labelledby="optional-service-picker-title">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h2 id="optional-service-picker-title" class="font-serif text-xl font-bold text-primary-950">{% trans "2. Select the optional services" %}</h2>
-            <p class="ui-help mt-2">{% trans "Tick one or more services, then move them to or from the selected list. Changes only take effect after saving." %}</p>
-          </div>
-          <div class="w-full lg:max-w-sm">
-            <label class="ui-label" for="optional-service-search">{% trans "Find a service" %}</label>
-            <div class="relative">
-              <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-primary-400">{% include "icons/magnifying_glass.html" with class="size-5" %}</span>
-              <input id="optional-service-search" class="ui-field pl-10" type="search" autocomplete="off" placeholder="{% trans 'Name, type or level' %}" data-optional-service-search>
-            </div>
-          </div>
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div class="min-w-0">
+          <h2 class="font-serif text-xl font-bold text-primary-950" id="extra-current-target">{{ target_type.name }} · {% if target_level %}{{ target_level.name }}{% else %}{% trans "Whole service" %}{% endif %}</h2>
+          {% if editable_extras %}<p class="mt-1 text-sm text-primary-600">{% trans "Tick the extras customers can add to this service, then save." %}</p>{% endif %}
         </div>
-
-        <div class="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-stretch">
-          <section class="flex min-h-96 flex-col rounded-2xl border border-primary-200 bg-primary-50 p-4" aria-labelledby="available-services-title">
-            <div class="flex items-center justify-between gap-3">
-              <h3 id="available-services-title" class="font-bold text-primary-950">{% trans "Available services" %}</h3>
-              <span class="ui-badge ui-badge-neutral"><span data-available-service-count>{{ available_optional_services|length }}</span></span>
-            </div>
-            <p class="mt-1 text-sm text-primary-600">{% trans "Services that customers cannot currently add to this destination." %}</p>
-            <div class="mt-4 space-y-3" data-available-service-list>
-              {% for offer in available_optional_services %}
-                {% include "backoffice/partials/optional_service_picker_item.html" with offer=offer only %}
-              {% endfor %}
-            </div>
-            <p class="mt-4 rounded-xl border border-dashed border-primary-300 p-4 text-center text-sm text-primary-600 {% if available_optional_services %}hidden{% endif %}" data-available-service-empty>{% trans "No available optional services." %}</p>
-          </section>
-
-          <div class="flex items-center justify-center gap-3 xl:flex-col" aria-label="{% trans 'Move selected services' %}">
-            <button class="ui-btn ui-btn-primary" type="button" data-add-optional-services disabled>
-              <span>{% trans "Add" %}</span>{% include "icons/arrow_right.html" with class="size-5" %}
-            </button>
-            <button class="ui-btn ui-btn-secondary" type="button" data-remove-optional-services disabled>
-              {% include "icons/arrow_left.html" with class="size-5" %}<span>{% trans "Remove" %}</span>
-            </button>
+        {% if editable_extras %}
+          <div class="w-full sm:max-w-xs" data-extra-search-group hidden>
+            <label class="ui-label" for="optional-service-search">{% trans "Find an extra" %}</label>
+            <input id="optional-service-search" class="ui-field" type="search" autocomplete="off" data-optional-service-search>
           </div>
+        {% endif %}
+      </div>
 
-          <section class="flex min-h-96 flex-col rounded-2xl border-2 border-accent-200 bg-accent-50/50 p-4" aria-labelledby="selected-services-title">
-            <div class="flex items-center justify-between gap-3">
-              <h3 id="selected-services-title" class="font-bold text-primary-950">{% trans "Selected services" %}</h3>
-              <span class="ui-badge ui-badge-success"><span data-selected-service-count>{{ selected_service_count }}</span></span>
-            </div>
-            <p class="mt-1 text-sm text-primary-600">{% trans "Customers may add these services when buying or managing this destination." %}</p>
-            {% if inherited_optional_services %}
-              <div class="ui-alert ui-alert-info mt-4 text-sm">{% trans "Inherited services are managed on the whole catalog type and cannot be removed from only one level." %}</div>
-            {% endif %}
-            <div class="mt-4 space-y-3" data-selected-service-list>
-              {% for offer in inherited_optional_services %}
-                {% include "backoffice/partials/optional_service_picker_item.html" with offer=offer inherited=True selected=True only %}
-              {% endfor %}
-              {% for offer in selected_optional_services %}
-                {% include "backoffice/partials/optional_service_picker_item.html" with offer=offer selected=True only %}
-              {% endfor %}
-            </div>
-            <p class="mt-4 rounded-xl border border-dashed border-primary-300 p-4 text-center text-sm text-primary-600 {% if selected_service_count %}hidden{% endif %}" data-selected-service-empty>{% trans "No optional services selected." %}</p>
-          </section>
-        </div>
+      {% if inherited_optional_services %}
+        <section class="mt-5" aria-labelledby="inherited-extra-heading">
+          <h3 class="font-bold text-primary-950" id="inherited-extra-heading">{% trans "Assigned to every level" %}</h3>
+          <p class="mt-1 text-sm text-primary-600">{% trans "To change these extras, open the settings for the whole service." %}</p>
+          <a class="ui-back-link mt-2 min-h-11" href="?target=type:{{ target_type.pk }}">{% trans "Manage extras for the whole service" %}</a>
+          <ul class="mt-2 space-y-3" role="list">
+            {% for offer in inherited_optional_services %}
+              {% include "backoffice/partials/optional_service_picker_item.html" with offer=offer inherited=True only %}
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
 
-        <noscript>
-          <div class="mt-5">{% include "ui/form_field.html" with field=form.add_on_ids only %}</div>
-        </noscript>
-
-        <div class="mt-6 flex flex-col gap-3 border-t border-primary-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <p class="text-sm font-bold text-primary-600" role="status" aria-live="polite" data-optional-service-status>{% trans "No unsaved changes." %}</p>
+      {% if editable_extras %}
+        <ul class="mt-5 space-y-3" role="list">
+          {% for item in editable_extras %}
+            {% include "backoffice/partials/optional_service_picker_item.html" with offer=item.offer selected=item.selected only %}
+          {% endfor %}
+        </ul>
+        <p class="mt-4 text-sm text-primary-600" data-extra-search-empty hidden>{% trans "No extras match your search." %}</p>
+        <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-primary-100 pt-4">
+          <p class="text-sm font-bold text-primary-700" role="status" data-optional-service-status></p>
           <div class="flex flex-wrap gap-3">
-            <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:catalog_optional_services' %}?target={{ form.target.value|urlencode }}">{% trans "Discard changes" %}</a>
-            <button class="ui-btn ui-btn-primary" type="submit">{% include "icons/floppy_disk.html" with class="size-5" %}<span>{% trans "Save optional services" %}</span></button>
+            <a class="ui-btn ui-btn-secondary" href="{{ discard_extras_url }}">{% trans "Discard changes" %}</a>
+            <button class="ui-btn ui-btn-primary" type="submit">{% trans "Save extras" %}</button>
           </div>
         </div>
-      </section>
+      {% else %}
+        <p class="mt-4 text-primary-600">{% trans "There are no other extras to add. Create an extra to make it available in these reservations." %}</p>
+      {% endif %}
     </form>
-  {% else %}
-    <div class="mt-6">{% include "ui/empty_state.html" with title=_("Create a catalog type first") description=_("A destination is required before optional services can be associated.") only %}</div>
   {% endif %}
 {% endblock %}
 

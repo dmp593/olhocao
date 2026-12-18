@@ -11,6 +11,7 @@ class AsyncMultiSelectWidget(forms.Widget):
         super().__init__(attrs)
         self.search_url = search_url
         self.selected_options = ()
+        self.fallback_search = None
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
@@ -18,6 +19,7 @@ class AsyncMultiSelectWidget(forms.Widget):
             {
                 "search_url": self.search_url,
                 "selected_options": self.selected_options,
+                "fallback_search": self.fallback_search,
             }
         )
         return context

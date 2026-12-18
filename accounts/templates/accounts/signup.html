@@ -6,14 +6,34 @@
 
 {% block auth_content %}
   <div class="ui-card overflow-hidden p-0">
-    {% include "ui/auth_header.html" with title=_("Join the pack") subtitle=_("Create your account to manage dogs, bookings and services.") only %}
-    <form method="post" class="space-y-6 p-6 sm:p-8">
+    {% if next %}
+      {% include "ui/auth_header.html" with title=_("Create account") subtitle=_("You can continue where you left off after creating your account.") only %}
+    {% else %}
+      {% include "ui/auth_header.html" with title=_("Create account") only %}
+    {% endif %}
+    <form method="post" class="space-y-6 p-5 sm:p-8">
       {% csrf_token %}
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-      {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
-      <div class="grid gap-5 md:grid-cols-2">
-        {% for field in form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
-      </div>
+      {% include "ui/error_summary.html" with form=form only %}
+      <fieldset class="min-w-0">
+        <legend class="text-xl font-bold text-primary-950">{% trans "Personal details" %}</legend>
+        <p class="mb-4 mt-1 text-sm text-primary-600">{% trans "Use the name shown on your official documents." %}</p>
+        <div class="grid gap-4 md:grid-cols-2">
+          {% include "ui/form_field.html" with field=form.first_name only %}
+          {% include "ui/form_field.html" with field=form.last_name only %}
+          {% include "ui/form_field.html" with field=form.vat only %}
+          {% include "ui/form_field.html" with field=form.phone only %}
+          {% include "ui/form_field.html" with field=form.email wrapper_class="md:col-span-2" only %}
+        </div>
+      </fieldset>
+      <fieldset class="min-w-0">
+        <legend class="mb-4 text-xl font-bold text-primary-950">{% trans "Sign-in details" %}</legend>
+        <div class="grid gap-4 md:grid-cols-2">
+          {% include "ui/form_field.html" with field=form.username wrapper_class="md:col-span-2" only %}
+          {% include "ui/form_field.html" with field=form.password1 only %}
+          {% include "ui/form_field.html" with field=form.password2 only %}
+        </div>
+      </fieldset>
       <button type="submit" class="ui-btn ui-btn-primary w-full">{% trans "Create account" %}</button>
     </form>
     <footer class="border-t border-primary-200 bg-primary-50 px-6 py-4 text-center text-sm text-primary-700">

@@ -1,7 +1,9 @@
 import logging
-from decimal import ROUND_DOWN, Decimal
+from dataclasses import replace
+from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Sum
 
 from activities.models import (
     EntitlementRefund,
@@ -11,84 +13,138 @@ from activities.models import (
     SubscriptionCycle,
     SubscriptionCycleStatus,
 )
-from hotel.models import BookingDocumentStatus, CatalogSyncStatus
-from hotel.services.invoicing import PAYMENT_MECHANISM_BY_EASYPAY_METHOD
-from olhocao.integrations.toconline import toconline_gateway
+from hotel.models import BookingDocumentStatus, CatalogItemType, CatalogSyncStatus
+from hotel.services.billing_identity import billing_payload_for_submission
+from hotel.services.fiscal_recovery import resolve_fiscal_rejections, submit_tracked_fiscal_document
+from hotel.services.invoicing import (
+    PAYMENT_MECHANISM_BY_EASYPAY_METHOD,
+    credit_identity,
+    credit_payload,
+    current_credit_note_id,
+    existing_credit_submission,
+    fiscal_document_error,
+    original_fiscal_line,
+    record_sale_issuance_failure,
+    recover_billing_snapshot,
+    require_unassigned_document,
+    reserve_credit_submission,
+    reserve_fiscal_submission,
+    sale_identity,
+    save_credit_note_id,
+    settlement,
+)
+from olhocao.integrations.toconline import (
+    FISCAL_SUBMISSION_REJECTED,
+    FISCAL_SUBMISSION_UNCERTAIN,
+    TocOnlineGatewayError,
+    find_verified_sales_document,
+    fiscal_payload_line,
+    read_fiscal_lines,
+    toconline_gateway,
+    verify_sales_document,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def issue_activity_document(entitlement, *, cycle=None, client=toconline_gateway):
+def issue_activity_document(
+    entitlement, *, cycle=None, client=toconline_gateway, rejection_id=None
+):
+    target = None
     try:
-        with transaction.atomic():
-            locked_entitlement = (
-                ServiceEntitlement.objects.select_for_update()
-                .select_related("customer__user", "offering__catalog_offer__catalog_item")
-                .get(pk=entitlement.pk)
-            )
-            locked_cycle = None
+        with transaction.atomic(durable=True):
+            entitlement = _lock_entitlement(entitlement.pk)
             if cycle is not None:
-                locked_cycle = SubscriptionCycle.objects.select_for_update().get(pk=cycle.pk)
-                if locked_cycle.toconline_sale_document_id:
-                    return locked_cycle.toconline_sale_document_id
-                reference = f"OLHOCAO-ACTIVITY-CYCLE-{locked_cycle.pk}"
-            else:
-                if locked_entitlement.toconline_sale_document_id:
-                    return locked_entitlement.toconline_sale_document_id
-                reference = f"OLHOCAO-ACTIVITY-PURCHASE-{locked_entitlement.pk}"
-
-            _require_captured_activity_payment(locked_entitlement, cycle=locked_cycle)
-
-            existing = client.find_sales_document(external_reference=reference)
-            document = existing or _create_document(
-                locked_entitlement,
-                reference,
-                client,
-                amount=(
-                    locked_cycle.amount_eur if locked_cycle else locked_entitlement.total_price_eur
-                ),
+                cycle = SubscriptionCycle.objects.select_for_update().get(pk=cycle.pk)
+                if cycle.entitlement_id != entitlement.pk:
+                    raise ValueError(
+                        "The subscription cycle belongs to a different service agreement."
+                    )
+            target = cycle or entitlement
+            if target.toconline_sale_document_id and rejection_id is None:
+                return target.toconline_sale_document_id
+            _require_captured_activity_payment(entitlement, cycle=cycle)
+            identity = activity_sale_identity(entitlement, cycle=cycle, check_customer=True)
+            line = _activity_document_line(
+                entitlement, entitlement.offering.catalog_item, amount=identity.amount
             )
-            document_id = str(document["id"])
-            _mark_activity_document_issued(
-                locked_entitlement,
-                document_id,
-                cycle=locked_cycle,
+            terms = fiscal_payload_line(line, item_code=entitlement.item_code_snapshot)
+            identity = replace(identity, lines=(replace(terms, may_omit_item_id=True),))
+            document_id = find_verified_sales_document(client, identity)
+            if document_id is not None:
+                require_unassigned_document(target, document_id)
+                recover_billing_snapshot(target, client, document_id, identity)
+                _mark_activity_document_issued(target, document_id)
+                resolve_fiscal_rejections(identity.reference)
+                return document_id
+            if target.toconline_sale_document_id:
+                verify_sales_document(client, target.toconline_sale_document_id, identity)
+                return target.toconline_sale_document_id
+            details = billing_payload_for_submission(client, target)
+            identity = replace(
+                identity,
+                customer_id=details.get("customer_id", ""),
+                customer_country=details.get("customer_country", ""),
+                lines=(terms,),
             )
+            payload = _activity_sale_payload(entitlement, identity, details, line, cycle=cycle)
+            reserve_fiscal_submission(target, identity=identity, rejection_id=rejection_id)
+
+        document_id = submit_tracked_fiscal_document(client, identity, payload)
+        with transaction.atomic():
+            target = type(target).objects.select_for_update().get(pk=target.pk)
+            require_unassigned_document(target, document_id)
+            _mark_activity_document_issued(target, document_id)
+            resolve_fiscal_rejections(identity.reference)
             return document_id
     except Exception as exc:
-        error = f"{type(exc).__name__}: {str(exc)[:500]}"
-        if cycle is not None:
-            SubscriptionCycle.objects.filter(pk=cycle.pk).update(
-                document_status=BookingDocumentStatus.FAILED,
-                document_error=error,
-            )
-        else:
-            ServiceEntitlement.objects.filter(pk=entitlement.pk).update(
-                document_status=BookingDocumentStatus.FAILED,
-                document_error=error,
-            )
+        if target is not None:
+            record_sale_issuance_failure(target, exc)
         raise
 
 
-def _create_document(entitlement, reference, client, *, amount):
-    item = entitlement.offering.catalog_item
-    user = entitlement.customer.user
-    payload = {
+def _lock_entitlement(entitlement_id):
+    return (
+        ServiceEntitlement.objects.select_for_update()
+        .select_related("offering__catalog_offer__catalog_item")
+        .get(pk=entitlement_id)
+    )
+
+
+def activity_sale_identity(entitlement, *, cycle=None, check_customer=False):
+    reference = (
+        f"OLHOCAO-ACTIVITY-CYCLE-{cycle.pk}"
+        if cycle is not None
+        else f"OLHOCAO-ACTIVITY-PURCHASE-{entitlement.pk}"
+    )
+    return sale_identity(
+        (cycle or entitlement).billing_customer_snapshot,
+        reference,
+        cycle.amount_eur if cycle is not None else entitlement.total_price_eur,
+        check_customer=check_customer,
+    )
+
+
+def activity_cycle_credit_reference(cycle):
+    return f"OLHOCAO-ACTIVITY-CYCLE-{cycle.pk}-REFUND"
+
+
+def activity_refund_reference(refund):
+    return f"OLHOCAO-ACTIVITY-PURCHASE-REFUND-{refund.pk}"
+
+
+def _activity_sale_payload(entitlement, identity, details, line, *, cycle=None):
+    return {
         "document_type": "FR",
         "vat_included_prices": True,
-        "customer_business_name": user.get_full_name() or user.username,
-        "external_reference": reference,
+        **details,
+        "external_reference": identity.reference,
         "payment_mechanism": PAYMENT_MECHANISM_BY_EASYPAY_METHOD.get(
-            entitlement.payment_method,
+            cycle.payment_method if cycle else entitlement.payment_method,
             "CC",
         ),
-        "lines": [_activity_document_line(entitlement, item, amount=amount)],
+        "lines": [line],
     }
-    if entitlement.customer.tax_number:
-        payload["customer_tax_registration_number"] = entitlement.customer.tax_number
-    if entitlement.customer.toconline_customer_id:
-        payload["customer_id"] = entitlement.customer.toconline_customer_id
-    return client.create_sales_document(**payload)
 
 
 def _require_captured_activity_payment(entitlement, *, cycle=None):
@@ -105,16 +161,13 @@ def _require_captured_activity_payment(entitlement, *, cycle=None):
             raise ValueError("The activity purchase has no positive paid amount.")
         return
 
-    if cycle.entitlement_id != entitlement.pk:
-        raise ValueError("The subscription cycle belongs to a different service agreement.")
     if cycle.status != SubscriptionCycleStatus.PAID or not cycle.provider_capture_id:
         raise ValueError("The subscription cycle has no confirmed payment capture.")
     if cycle.amount_eur != entitlement.total_price_eur:
         raise ValueError("The subscription cycle amount does not match the contract price.")
 
 
-def _mark_activity_document_issued(entitlement, document_id, *, cycle=None):
-    target = cycle or entitlement
+def _mark_activity_document_issued(target, document_id):
     target.toconline_sale_document_id = document_id
     target.document_status = BookingDocumentStatus.ISSUED
     target.document_error = ""
@@ -123,128 +176,149 @@ def _mark_activity_document_issued(entitlement, document_id, *, cycle=None):
         "document_status",
         "document_error",
     ]
-    if cycle is None:
+    if isinstance(target, ServiceEntitlement):
         update_fields.append("updated_at")
     target.save(update_fields=update_fields)
 
 
-def issue_activity_credit_note(cycle, *, client=toconline_gateway):
-    with transaction.atomic():
-        locked_cycle = (
-            SubscriptionCycle.objects.select_for_update()
-            .select_related(
-                "entitlement__customer__user",
-                "entitlement__offering__catalog_offer__catalog_item",
-            )
-            .get(pk=cycle.pk)
-        )
-        if locked_cycle.toconline_amend_document_id:
-            return locked_cycle.toconline_amend_document_id
-        if not locked_cycle.toconline_sale_document_id or not locked_cycle.refund_amount_eur:
-            raise ValueError("The subscription cycle has no refundable TOConline document.")
-
-        sale_document = client.get_sales_document(locked_cycle.toconline_sale_document_id)
-        sale_attributes = sale_document.get("attributes") or sale_document
-        parent_reference = sale_attributes.get("document_no")
-        if not parent_reference:
-            raise ValueError("The TOConline sale document has no document number.")
-
-        entitlement = locked_cycle.entitlement
-        customer = entitlement.customer
-        user = customer.user
-        item = entitlement.offering.catalog_item
-        reference = f"OLHOCAO-ACTIVITY-CYCLE-{locked_cycle.pk}-REFUND"
-        existing = client.find_sales_document(external_reference=reference)
-        if existing:
-            document_id = str(existing["id"])
-        else:
-            payload = {
-                "document_type": "NC",
-                "parent_document_reference": parent_reference,
-                "customer_business_name": user.get_full_name() or user.username,
-                "vat_included_prices": True,
-                "external_reference": reference,
-                "lines": [
-                    _activity_document_line(
-                        entitlement,
-                        item,
-                        description=(
-                            f"Refund: {entitlement.item_name_snapshot} ({entitlement.pet.name})"
-                        ),
-                        amount=locked_cycle.refund_amount_eur,
-                    )
-                ],
-                "notes": f"Subscription cycle {locked_cycle.pk} refund",
-            }
-            if customer.tax_number:
-                payload["customer_tax_registration_number"] = customer.tax_number
-            document_id = str(client.create_sales_document(**payload)["id"])
-
-        locked_cycle.toconline_amend_document_id = document_id
-        locked_cycle.save(update_fields=("toconline_amend_document_id",))
-        return document_id
+def issue_activity_credit_note(cycle, *, client=toconline_gateway, rejection_id=None):
+    return _issue_activity_credit(
+        client, cycle.entitlement_id, cycle_id=cycle.pk, rejection_id=rejection_id
+    )
 
 
-def issue_entitlement_refund_credit_note(refund, *, client=toconline_gateway):
+def issue_entitlement_refund_credit_note(refund, *, client=toconline_gateway, rejection_id=None):
     """Issue one corrective document for a confirmed one-off/pack refund."""
-
-    with transaction.atomic():
-        locked_refund = (
-            EntitlementRefund.objects.select_for_update()
-            .select_related(
-                "entitlement__customer__user",
-                "entitlement__offering__catalog_offer__catalog_item",
-            )
-            .get(pk=refund.pk)
+    try:
+        return _issue_activity_credit(
+            client, refund.entitlement_id, refund_id=refund.pk, rejection_id=rejection_id
         )
-        if locked_refund.toconline_amend_document_id:
-            return locked_refund.toconline_amend_document_id
-        if locked_refund.status != RefundStatus.REFUNDED or not locked_refund.refunded_at:
-            raise ValueError("The provider refund has not been confirmed.")
+    except Exception as exc:
+        with transaction.atomic():
+            target = EntitlementRefund.objects.select_for_update().get(pk=refund.pk)
+            if not target.toconline_amend_document_id:
+                target.document_error = fiscal_document_error(target.document_error, exc)
+                target.save(update_fields=("document_error",))
+        raise
 
-        entitlement = locked_refund.entitlement
-        if not entitlement.toconline_sale_document_id:
-            raise ValueError("The original activity sale document is unavailable.")
-        sale_document = client.get_sales_document(entitlement.toconline_sale_document_id)
-        sale_attributes = sale_document.get("attributes") or sale_document
-        parent_reference = sale_attributes.get("document_no")
-        if not parent_reference:
-            raise ValueError("The TOConline sale document has no document number.")
 
-        customer = entitlement.customer
-        user = customer.user
-        item = entitlement.offering.catalog_item
-        reference = f"OLHOCAO-ACTIVITY-PURCHASE-REFUND-{locked_refund.pk}"
-        existing = client.find_sales_document(external_reference=reference)
-        if existing:
-            document_id = str(existing["id"])
+def _issue_activity_credit(
+    client, entitlement_id, *, refund_id=None, cycle_id=None, rejection_id=None
+):
+    with transaction.atomic(durable=True):
+        entitlement = _lock_entitlement(entitlement_id)
+        target = _credit_note_activity_target(entitlement_id, refund_id, cycle_id)
+        sale = target if cycle_id is not None else entitlement
+        sale_id = sale.toconline_sale_document_id
+        current_credit_id = current_credit_note_id(target, sale_id)
+        if current_credit_id and rejection_id is None:
+            return current_credit_id
+        if cycle_id is not None:
+            if (
+                target.refund_status != RefundStatus.REFUNDED
+                or not target.refunded_at
+                or not target.refund_amount_eur
+            ):
+                raise ValueError("The provider refund has not been confirmed.")
+            reference = activity_cycle_credit_reference(target)
+            amount = target.refund_amount_eur
+            notes = f"Subscription cycle {target.pk} refund"
         else:
-            payload = {
-                "document_type": "NC",
-                "parent_document_reference": parent_reference,
-                "customer_business_name": user.get_full_name() or user.username,
-                "vat_included_prices": True,
-                "external_reference": reference,
-                "lines": [
-                    _activity_document_line(
-                        entitlement,
-                        item,
-                        description=(
-                            f"Refund: {entitlement.item_name_snapshot} ({entitlement.pet.name})"
-                        ),
-                        amount=locked_refund.amount_eur,
-                    )
-                ],
-                "notes": f"Activity purchase refund {locked_refund.pk}",
-            }
-            if customer.tax_number:
-                payload["customer_tax_registration_number"] = customer.tax_number
-            document_id = str(client.create_sales_document(**payload)["id"])
+            if target.status != RefundStatus.REFUNDED or not target.refunded_at:
+                raise ValueError("The provider refund has not been confirmed.")
+            credited = entitlement.refunds.filter(status=RefundStatus.REFUNDED).aggregate(
+                total=Sum("amount_eur")
+            )["total"]
+            if credited > entitlement.total_price_eur:
+                raise ValueError("The refunds exceed the original activity sale amount.")
+            reference = activity_refund_reference(target)
+            amount = target.amount_eur
+            notes = f"Activity purchase refund {target.pk}"
 
-        locked_refund.toconline_amend_document_id = document_id
-        locked_refund.document_error = ""
-        locked_refund.save(update_fields=("toconline_amend_document_id", "document_error"))
-        return document_id
+        sale_identity = activity_sale_identity(
+            entitlement, cycle=target if cycle_id is not None else None
+        )
+        item = entitlement.offering.catalog_item
+        sold_line = _activity_document_line(entitlement, item, amount=sale_identity.amount)
+        sold_terms = fiscal_payload_line(
+            sold_line, item_code=entitlement.item_code_snapshot, may_omit_item_id=True
+        )
+        sale_identity = replace(sale_identity, lines=(sold_terms,), allow_legacy_lines=True)
+        identity, parent = credit_identity(client, sale_id, sale_identity, reference, amount)
+        line = _activity_document_line(
+            entitlement,
+            item,
+            description=f"Refund: {entitlement.item_name_snapshot} ({entitlement.pet.name})",
+            amount=amount,
+        )
+        item_code, observed_item_id, tax_percentage = entitlement.item_code_snapshot, "", None
+        if "lines" in parent:
+            receipt_lines = read_fiscal_lines(parent, allow_legacy=True)
+            observed_item_id, observed_item_code, tax_code, tax_percentage = original_fiscal_line(
+                sold_terms, receipt_lines
+            )
+            item_code = item_code or observed_item_code
+            line["tax_code"] = tax_code
+            if line.get("item_id") != observed_item_id:
+                line.pop("item_id", None)
+        terms = fiscal_payload_line(line, item_code=item_code, tax_percentage=tax_percentage)
+        existing_terms = replace(
+            terms, item_id=observed_item_id or terms.item_id, may_omit_item_id=True
+        )
+        existing_credit_submission(identity)
+        existing_identity = replace(identity, lines=(existing_terms,))
+        document_id = find_verified_sales_document(client, existing_identity)
+        if document_id is not None:
+            _finish_activity_credit(target, sale_id, document_id)
+            resolve_fiscal_rejections(identity.reference)
+            return document_id
+        if current_credit_id:
+            verify_sales_document(client, current_credit_id, existing_identity)
+            return current_credit_id
+
+        payload = credit_payload(identity, parent, lines=[line], notes=notes)
+        reserve_credit_submission(
+            identity,
+            previously_uncertain=(
+                refund_id is not None
+                and target.document_error
+                in (FISCAL_SUBMISSION_UNCERTAIN, FISCAL_SUBMISSION_REJECTED)
+            ),
+            rejection_id=rejection_id,
+        )
+        identity = replace(identity, lines=(terms,))
+
+    document_id = submit_tracked_fiscal_document(client, identity, payload)
+    with transaction.atomic():
+        entitlement = _lock_entitlement(entitlement_id)
+        target = _credit_note_activity_target(entitlement_id, refund_id, cycle_id)
+        sale = target if cycle_id is not None else entitlement
+        if sale.toconline_sale_document_id != sale_id:
+            raise TocOnlineGatewayError("The original fiscal sale document changed.")
+        _finish_activity_credit(target, sale_id, document_id)
+        resolve_fiscal_rejections(identity.reference)
+    return document_id
+
+
+def _credit_note_activity_target(entitlement_id, refund_id, cycle_id):
+    if cycle_id is not None:
+        return SubscriptionCycle.objects.select_for_update().get(
+            pk=cycle_id, entitlement_id=entitlement_id
+        )
+    return EntitlementRefund.objects.select_for_update().get(
+        pk=refund_id, entitlement_id=entitlement_id
+    )
+
+
+def _finish_activity_credit(target, sale_id, document_id):
+    save_credit_note_id(target, sale_id, document_id)
+    if isinstance(target, EntitlementRefund) and target.document_error:
+        target.document_error = ""
+        target.save(update_fields=("document_error",))
+
+
+def validate_activity_fiscal_lines(entitlement):
+    settlement(entitlement.unit_price_eur_snapshot, entitlement.total_price_eur)
 
 
 def _activity_document_line(entitlement, item, *, description=None, amount=None):
@@ -252,7 +326,13 @@ def _activity_document_line(entitlement, item, *, description=None, amount=None)
     desired_amount = Decimal(str(entitlement.total_price_eur if amount is None else amount))
     if desired_amount <= Decimal("0.00") or desired_amount > gross_amount:
         raise ValueError("The activity document amount is outside the catalog line price.")
+    if entitlement.item_code_snapshot:
+        while item and item.item_code != entitlement.item_code_snapshot:
+            item = item.supersedes
+    if item is None or item.toconline_type not in CatalogItemType.values:
+        raise ValueError("The historical fiscal item type is unavailable.")
     line = {
+        "item_type": item.toconline_type,
         "description": description or f"{entitlement.item_name_snapshot} ({entitlement.pet.name})",
         "quantity": 1,
         "unit_price": float(gross_amount),
@@ -262,12 +342,10 @@ def _activity_document_line(entitlement, item, *, description=None, amount=None)
         and item.sync_status == CatalogSyncStatus.SYNCED
         and item.remote_deleted_at is None
     ):
-        line.update(item_type=item.toconline_type, item_id=item.toconline_id)
-    elif entitlement.tax_code_snapshot:
+        line["item_id"] = item.toconline_id
+    if entitlement.tax_code_snapshot:
         line["tax_code"] = entitlement.tax_code_snapshot
-    if desired_amount != gross_amount:
-        discount_percentage = (
-            (Decimal("1") - desired_amount / gross_amount) * Decimal("100")
-        ).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
-        line["settlement_expression"] = format(discount_percentage, "f").rstrip("0").rstrip(".")
+    elif "item_id" not in line:
+        raise ValueError("The original activity tax code is unavailable.")
+    line.update(settlement(gross_amount, desired_amount))
     return line

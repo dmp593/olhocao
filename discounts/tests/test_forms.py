@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.test import TestCase
 from django.utils import timezone
+from django.utils.translation import override
 
 from activities.models import OfferingMode
 from activities.tests.factories import create_catalog_type, create_offering
@@ -12,6 +13,9 @@ from hotel.tests.factories import create_account, create_pet
 
 
 class PromotionFormTests(TestCase):
+    def setUp(self):
+        self.enterContext(override("en"))
+
     def base_data(self, **overrides):
         data = {
             "code": "FORM10",
@@ -167,6 +171,15 @@ class PromotionFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         promotion = form.save()
         self.assertEqual(promotion.eligible_breeds, ["border collie"])
+
+    def test_invalid_audience_identifiers_are_reported_as_form_errors(self):
+        form = PromotionForm(
+            data=self.base_data(customers=["not-a-customer"], pets=["99999999999999999999"]),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("customers", form.errors)
+        self.assertIn("pets", form.errors)
 
     def test_existing_inactive_restrictions_remain_editable(self):
         offering = create_offering(remote_id="inactive-promotion-offer")

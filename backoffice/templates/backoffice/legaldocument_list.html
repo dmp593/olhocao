@@ -11,28 +11,44 @@
   {% url 'backoffice:legal_document_create' as action_url %}
   {% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle action_label=action_label action_url=action_url only %}
 
+  <section class="management-site-panel mb-6" aria-labelledby="publication-status-title">
+    <header class="management-site-panel-heading">
+      <h2 id="publication-status-title">{% trans "Publication status" %}</h2>
+    </header>
+    {% include "backoffice/partials/legal_publications.html" with legal_publications=legal_publications only %}
+  </section>
+
   {% if legal_documents %}
     <div class="grid gap-4 md:grid-cols-2">
       {% for document in legal_documents %}
         <article class="ui-card ui-card-interactive flex flex-col">
           <div class="flex items-start justify-between gap-4">
-            <div>
-              <span class="ui-badge ui-badge-neutral">{{ document.get_doc_type_display }}</span>
-              <h2 class="mt-3 text-xl font-bold text-primary-950">{{ document }}</h2>
+            <div class="min-w-0 break-words">
+              <div class="flex flex-wrap gap-2">
+                {% if document.name and document.name != document.get_doc_type_display %}<span class="ui-badge ui-badge-neutral">{{ document.get_doc_type_display }}</span>{% endif %}
+                {% if document.pk in current_document_ids %}
+                  <span class="ui-badge ui-badge-success">{% trans "In effect" %}</span>
+                {% elif document.effective_date > legal_effective_date %}
+                  <span class="ui-badge ui-badge-info">{% trans "Future version" %}</span>
+                {% else %}
+                  <span class="ui-badge ui-badge-neutral">{% trans "Historical version" %}</span>
+                {% endif %}
+              </div>
+              <h2 class="mt-3 text-xl font-bold text-primary-950">{{ document.name|default:document.get_doc_type_display }}</h2>
             </div>
             {% include "icons/document.html" with class="size-8 shrink-0 text-accent-600" %}
           </div>
           <dl class="mt-5 grid gap-3 text-sm text-primary-600 sm:grid-cols-2">
             <div>
-              <dt class="font-bold text-primary-800">{% trans "Effective Since" %}</dt>
-              <dd>{{ document.effective_date|date:"DATE_FORMAT" }}</dd>
+              <dt class="font-bold text-primary-800">{% trans "Effective Date" %}</dt>
+              <dd><time datetime="{{ document.effective_date|date:'Y-m-d' }}">{{ document.effective_date|date:"DATE_FORMAT" }}</time></dd>
             </div>
             <div>
               <dt class="font-bold text-primary-800">{% trans "Last Updated At" %}</dt>
               <dd>{{ document.updated_at|date:"DATE_FORMAT" }}</dd>
             </div>
           </dl>
-          <div class="mt-auto flex justify-end gap-2 border-t border-primary-200 pt-5">
+          <div class="mt-auto flex flex-wrap justify-end gap-2 border-t border-primary-200 pt-5">
             <a href="{% url 'backoffice:legal_document_delete' document.pk %}" class="ui-btn ui-btn-ghost text-red-700">{% trans "Delete" %}</a>
             <a href="{% url 'backoffice:legal_document_update' document.pk %}" class="ui-btn ui-btn-secondary">{% trans "Edit" %}</a>
           </div>

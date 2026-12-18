@@ -3,6 +3,25 @@
 {% block title %}{% if level %}{% trans "Edit level" %}{% else %}{% trans "Create level" %}{% endif %} | {{ catalog_type.name }}{% endblock %}
 {% block backoffice_content %}
   {% url 'backoffice:catalog_type_detail' catalog_type.pk as cancel_url %}{% include "ui/breadcrumb.html" with url=cancel_url label=catalog_type.name only %}
-  <div class="mt-5">{% include "ui/page_header.html" with kicker=_("Catalog level") title=level.name|default:_("Create level") subtitle=_("A level groups related prices or plans and can override capacity, cancellation and imagery.") only %}</div>
-  <form method="post" enctype="multipart/form-data" class="ui-card mx-auto mt-8 max-w-5xl"><div class="grid gap-5 md:grid-cols-2">{% csrf_token %}{% include "ui/form_errors.html" with form=form only %}{% for field in form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}</div>{% trans "Save level" as submit_label %}<div class="mt-8">{% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}</div></form>
+  <div class="mt-5">
+    {% if level %}
+      {% include "ui/page_header.html" with kicker=level.name title=_("Edit level") subtitle=_("A level groups related prices or plans and can override capacity, cancellation and imagery.") only %}
+    {% else %}
+      {% include "ui/page_header.html" with kicker=_("Catalog level") title=_("Create level") subtitle=_("A level groups related prices or plans and can override capacity, cancellation and imagery.") only %}
+    {% endif %}
+  </div>
+  <form method="post" enctype="multipart/form-data" class="ui-card mx-auto mt-8 max-w-5xl space-y-8">
+    {% csrf_token %}{% include "ui/form_errors.html" with form=form only %}
+    <fieldset>
+      <legend class="font-serif text-2xl font-bold text-primary-950">{% trans "Names and presentation" %}</legend>
+      <div class="mt-5 grid gap-5 md:grid-cols-2">{% for field in form %}{% if field.name == 'name_pt' or field.name == 'name_en' or field.name == 'slug' or field.name == 'description_pt' or field.name == 'description_en' or field.name == 'image' or field.name == 'image_alt_pt' or field.name == 'image_alt_en' %}{% include "ui/form_field.html" with field=field only %}{% endif %}{% endfor %}</div>
+    </fieldset>
+    <div class="border-t border-primary-100 pt-8">
+      <fieldset>
+      <legend class="font-serif text-2xl font-bold text-primary-950">{% trans "Operational rules" %}</legend>
+      <div class="mt-5 grid gap-5 md:grid-cols-2">{% for field in form %}{% if field.name == 'capacity_override' or field.name == 'cancellation_notice_hours_override' or field.name == 'order' or field.name == 'is_active' %}{% include "ui/form_field.html" with field=field only %}{% endif %}{% endfor %}</div>
+      </fieldset>
+    </div>
+    {% trans "Save level" as submit_label %}{% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}
+  </form>
 {% endblock %}

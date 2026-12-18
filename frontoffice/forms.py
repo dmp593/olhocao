@@ -28,4 +28,9 @@ class ContactUsForm(forms.ModelForm):
             "email": "",
             "message": "",
         }
-        widgets = {"message": forms.Textarea(attrs={"rows": 6})}
+        widgets = {
+            "name": forms.TextInput(attrs={"autocomplete": "name"}),
+            "phone": forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"}),
+            "email": forms.EmailInput(attrs={"autocomplete": "email"}),
+            "message": forms.Textarea(attrs={"rows": 4}),
+        }

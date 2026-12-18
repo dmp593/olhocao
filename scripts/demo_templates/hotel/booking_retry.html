@@ -1,0 +1,6 @@
+{% extends "hotel/booking_retry.html" %}
+
+{% block booking_content %}
+  {% include "demo/payment_notice.html" with width_class="max-w-3xl" retry=True %}
+  {{ block.super }}
+{% endblock %}

@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.translation import override
 
 from accounts.forms import SignUpForm, UserChangeForm
 from accounts.models import CustomerProfile, CustomerSyncStatus
@@ -57,7 +58,7 @@ class AccountFormTests(TestCase):
                 "username": "customer",
                 "first_name": "New",
                 "last_name": "Name",
-                "vat": "222222222",
+                "vat": "222222220",
                 "phone": "922222222",
                 "email": "new@example.com",
             },
@@ -69,7 +70,64 @@ class AccountFormTests(TestCase):
 
         account.refresh_from_db()
         self.assertEqual(account.billing_phone, "922222222")
-        self.assertEqual(account.tax_number, "222222222")
+        self.assertEqual(account.tax_number, "222222220")
+
+    def test_registration_normalizes_local_and_explicit_international_numbers(self):
+        for tax_number, phone, expected_tax, expected_phone in (
+            ("PT 123.456-789", "+351 (912) 345-678", "123456789", "912345678"),
+            ("123 456 789", "00351 912 345 678", "123456789", "912345678"),
+            ("de 123.456.789", "0033 6 12 34 56 78", "DE123456789", "+33612345678"),
+        ):
+            with self.subTest(tax_number=tax_number, phone=phone):
+                form = SignUpForm(self.signup_data() | {"vat": tax_number, "phone": phone})
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data["vat"], expected_tax)
+                self.assertEqual(form.cleaned_data["phone"], expected_phone)
+
+    def test_invalid_fiscal_and_contact_identifiers_have_localized_errors(self):
+        for locale, message in (
+            ("en", "Enter a valid Portuguese tax number."),
+            ("pt", "Introduza um NIF português válido."),
+        ):
+            with self.subTest(locale=locale), override(locale):
+                form = SignUpForm(self.signup_data() | {"vat": "PT 123456780", "phone": "1"})
+                self.assertFalse(form.is_valid())
+                self.assertIn(message, form.errors["vat"])
+                self.assertEqual(form.errors.as_data()["phone"][0].code, "invalid_phone_number")
+        for tax_number in ("zzz", "FAKE1234", "999999990", "PT 999.999.990", "000000000"):
+            with self.subTest(tax_number=tax_number):
+                form = SignUpForm(self.signup_data() | {"vat": tax_number, "phone": "sem telefone"})
+                self.assertFalse(form.is_valid())
+                self.assertIn("vat", form.errors)
+                self.assertIn("phone", form.errors)
+
+    def test_unchanged_legacy_billing_data_does_not_block_independent_edits(self):
+        user = get_user_model().objects.create_user(username="legacy", email="legacy@example.com")
+        profile = CustomerProfile.objects.create(user=user, tax_number="zzz", billing_phone="")
+        form = UserChangeForm(
+            {
+                "username": user.username,
+                "email": user.email,
+                "first_name": "Ana",
+                "last_name": "Silva",
+                "vat": "zzz",
+                "phone": "",
+            },
+            instance=user,
+        )
+        self.assertFalse(form.fields["phone"].required)
+        self.assertTrue(form.is_valid(), form.errors)
+
+        # A concurrent change to an untouched fiscal field must survive this form.
+        CustomerProfile.objects.filter(pk=profile.pk).update(tax_number="245716351")
+        form.save()
+
+        user.refresh_from_db()
+        profile.refresh_from_db()
+        self.assertEqual(user.first_name, "Ana")
+        self.assertEqual(user.email, "legacy@example.com")
+        self.assertEqual(profile.tax_number, "245716351")
+        self.assertEqual(profile.billing_phone, "")
 
 
 class AccountViewTests(TestCase):
@@ -106,7 +164,7 @@ class AccountViewTests(TestCase):
                 "username": "customer",
                 "first_name": "New",
                 "last_name": "Name",
-                "vat": "222222222",
+                "vat": "222222220",
                 "phone": "922222222",
                 "email": "new@example.com",
             },
@@ -115,7 +173,7 @@ class AccountViewTests(TestCase):
         self.assertRedirects(response, reverse("accounts:user_change_done"))
         account.refresh_from_db()
         self.assertEqual(account.billing_phone, "922222222")
-        self.assertEqual(account.tax_number, "222222222")
+        self.assertEqual(account.tax_number, "222222220")
         self.assertEqual(account.toconline_sync_status, CustomerSyncStatus.PENDING)
 
     def test_signup_returns_to_safe_purchase_destination(self):
@@ -157,4 +215,4 @@ class AccountViewTests(TestCase):
 
         response = self.client.get(reverse("accounts:dashboard"))
 
-        self.assertRedirects(response, reverse("backoffice:dashboard"))
+        self.assertRedirects(response, reverse("backoffice:overview"))

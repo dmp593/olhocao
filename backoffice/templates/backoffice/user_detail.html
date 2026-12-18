@@ -4,89 +4,144 @@
 {% block title %}{{ user_obj.get_full_name|default:user_obj.username }} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% trans "Customer" as kicker %}
-  {% include "ui/page_header.html" with kicker=kicker title=user_obj.get_full_name|default:user_obj.username subtitle=user_obj.email only %}
-
-  <div class="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-    <div class="ui-card"><p class="text-xs font-bold uppercase tracking-wide text-primary-600">{% trans "Account" %}</p><p class="mt-2 font-bold">{% if user_obj.is_active %}{% trans "Active" %}{% else %}{% trans "Inactive" %}{% endif %}</p></div>
-    <div class="ui-card"><p class="text-xs font-bold uppercase tracking-wide text-primary-600">{% trans "Phone" %}</p><p class="mt-2 font-bold">{{ customer_profile.phone_number|default:"—" }}</p></div>
-    <div class="ui-card"><p class="text-xs font-bold uppercase tracking-wide text-primary-600">{% trans "VAT" %}</p><p class="mt-2 font-bold">{{ customer_profile.tax_number|default:"—" }}</p></div>
-    <div class="ui-card"><p class="text-xs font-bold uppercase tracking-wide text-primary-600">TOConline</p><p class="mt-2 font-bold">{{ customer_profile.get_toconline_sync_status_display }}</p>{% if customer_profile.toconline_sync_status == 'failed' %}<p class="mt-1 text-xs text-red-700">{% trans "Automatic synchronization will be retried." %}</p>{% endif %}</div>
-  </div>
-
-  {% if not user_obj.is_staff %}
-    <section class="ui-card mb-8" aria-labelledby="customer-actions-title">
-      <h2 id="customer-actions-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Customer actions" %}</h2>
-      <div class="mt-4 flex flex-wrap gap-2">
-        <a href="{% url 'backoffice:user_edit' user_obj.pk %}" class="ui-btn ui-btn-secondary">{% trans "Edit profile" %}</a>
-        <a href="{% url 'backoffice:customer_password_set' user_obj.pk %}" class="ui-btn ui-btn-secondary">{% trans "Set password" %}</a>
-        <form action="{% url 'backoffice:assisted_booking_start' user_obj.pk %}" method="post">
-          {% csrf_token %}<input type="hidden" name="destination" value="hotel"><button type="submit" class="ui-btn ui-btn-primary">{% trans "Book hotel" %}</button>
-        </form>
-        <form action="{% url 'backoffice:assisted_booking_start' user_obj.pk %}" method="post">
-          {% csrf_token %}<input type="hidden" name="destination" value="activities"><button type="submit" class="ui-btn ui-btn-primary">{% trans "Manage daycare/training" %}</button>
-        </form>
-        {% if not user_obj.has_usable_password %}
-          <form action="{% url 'backoffice:customer_invitation_resend' user_obj.pk %}" method="post">
-            {% csrf_token %}<button type="submit" class="ui-btn ui-btn-secondary">{% trans "Resend invitation" %}</button>
-          </form>
-        {% endif %}
-        {% if user_obj.pk != request.user.pk %}
-          <form action="{% url 'backoffice:user_toggle_active' user_obj.pk %}" method="post">
-            {% csrf_token %}<button type="submit" class="ui-btn {% if user_obj.is_active %}ui-btn-danger{% else %}ui-btn-secondary{% endif %}">{% if user_obj.is_active %}{% trans "Deactivate" %}{% else %}{% trans "Activate" %}{% endif %}</button>
-          </form>
-        {% endif %}
+  {% if request.user.is_staff %}
+    {% include "ui/breadcrumb.html" with url=customer_return_url label=customer_return_label only %}
+  {% endif %}
+  <header class="management-page-heading management-detail-heading">
+    <div class="min-w-0">
+      <h1 class="ui-title">{{ user_obj.get_full_name|default:user_obj.username }}</h1>
+      <div class="management-heading-actions mt-3">{% include "backoffice/partials/customer_account_status.html" with customer=user_obj only %}<span class="text-sm">@{{ user_obj.username }}</span></div>
+      <div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 [overflow-wrap:anywhere]">
+        {% if user_obj.email %}<a class="ui-link" href="mailto:{{ user_obj.email }}">{{ user_obj.email }}</a>{% endif %}
+        {% if customer_profile.phone_number %}<a class="ui-link" href="tel:{{ customer_profile.phone_number }}">{{ customer_profile.phone_number }}</a>{% endif %}
       </div>
-    </section>
+    </div>
+    <div class="management-heading-actions">
+      <a href="{% url 'backoffice:user_edit' user_obj.pk %}?next={{ customer_profile_url|urlencode }}" class="ui-btn ui-btn-secondary">{% trans "Edit profile" %}</a>
+    {% if request.user.is_staff and not user_obj.is_staff and user_obj.is_active and customer_profile %}
+      <details class="management-book-customer" data-dropdown>
+        <summary class="ui-btn ui-btn-primary cursor-pointer list-none">{% include "icons/plus.html" with class="size-5" %}{% trans "New booking" %}{% include "icons/chevron_down.html" with class="size-4" %}</summary>
+        <div class="ui-menu-panel">
+          <form action="{% url 'backoffice:assisted_booking_start' user_obj.pk %}" method="post">
+            {% csrf_token %}<input type="hidden" name="destination" value="hotel"><button class="ui-nav-link w-full justify-start" type="submit">{% trans "Book hotel" %}</button>
+          </form>
+          <form action="{% url 'backoffice:assisted_booking_start' user_obj.pk %}" method="post">
+            {% csrf_token %}<input type="hidden" name="destination" value="activities"><button class="ui-nav-link w-full justify-start" type="submit">{% trans "Manage daycare/training" %}</button>
+          </form>
+        </div>
+      </details>
+    {% endif %}
+    </div>
+  </header>
+
+  {% if request.user.is_staff and not user_obj.is_staff %}
+    <nav class="mb-5 flex flex-wrap gap-2" aria-label="{% trans 'Customer shortcuts' %}">
+      <a class="ui-btn ui-btn-secondary ui-btn-compact" href="#customer-dogs-title">{% trans "Dogs" %}</a>
+      <a class="ui-btn ui-btn-secondary ui-btn-compact" href="#customer-bookings-title">{% trans "Recent bookings" %}</a>
+      <a class="ui-btn ui-btn-secondary ui-btn-compact" href="#customer-activities-title">{% trans "Plans and sessions" %}</a>
+      <a class="ui-btn ui-btn-secondary ui-btn-compact" href="{% url 'backoffice:customer_documents' user_obj.pk %}?next={{ customer_profile_url|urlencode }}">{% trans "Invoices and credit notes" %}</a>
+    </nav>
   {% endif %}
 
-  <section class="mb-10" aria-labelledby="customer-bookings-title">
-    <h2 id="customer-bookings-title" class="mb-4 font-serif text-2xl font-bold text-primary-950">{% trans "Recent bookings" %}</h2>
-    {% if bookings %}
-      <div class="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{% for booking in bookings %}{% include "hotel/partials/booking_card.html" with booking=booking current_date=current_date %}{% endfor %}</div>
-      {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
-    {% else %}<p class="ui-empty">{% trans "No recent bookings." %}</p>{% endif %}
-  </section>
-
-  <section class="mb-10" aria-labelledby="customer-dogs-title">
-    <h2 id="customer-dogs-title" class="mb-4 font-serif text-2xl font-bold text-primary-950">{% trans "Dogs" %}</h2>
-    {% if user_pets %}
-      <div class="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+  <div class="management-extra-editor">
+    <div class="management-extra-sections">
+      <section class="ui-card" aria-labelledby="customer-dogs-title">
+        <div class="management-price-heading">
+          <h2 id="customer-dogs-title" class="management-extra-title scroll-mt-24">{% trans "Dogs" %}</h2>
+          {% if request.user.is_staff and not user_obj.is_staff and customer_profile %}
+            <a href="{% url 'pets:create' %}?owner={{ customer_profile.pk }}&amp;return=customer" class="ui-btn ui-btn-secondary">{% trans "Add dog" %}</a>
+          {% endif %}
+        </div>
         {% for pet in user_pets %}
-          <article class="ui-card ui-card-interactive">
-            <div class="flex items-center gap-4">
-              <div class="size-16 shrink-0 overflow-hidden rounded-2xl bg-primary-100">{% if pet.photo %}<img src="{{ pet.photo.url }}" alt="{{ pet.name }}" loading="lazy" class="size-full object-cover">{% else %}{% include "icons/paw.html" with class="size-full p-3 text-primary-400" %}{% endif %}</div>
-              <div><h3 class="font-serif text-xl font-bold text-primary-950">{{ pet.name }}</h3><p class="text-sm text-primary-600">{{ pet.species.name }}{% if pet.breed %} · {{ pet.breed }}{% endif %}</p></div>
+          {% url 'pets:detail' pet.pk as dog_url %}
+          <article class="management-customer-dog">
+            <div class="management-customer-dog-photo">{% if pet.photo %}<img src="{{ pet.photo_url }}" alt="" width="45" height="45" loading="lazy">{% else %}{% include "icons/paw.html" with class="size-6" %}{% endif %}</div>
+            <div>
+              <h3><a href="{{ dog_url }}?next={{ customer_profile_url|urlencode }}%23customer-dogs-title">{{ pet.name }}</a></h3>
+              <small>{{ pet.breed|default:pet.species.name }}</small>
+              {% if request.user.is_staff and pet.is_medicated or request.user.is_staff and pet.is_allergic %}
+                <div class="mt-1 flex flex-wrap gap-1">
+                  {% if pet.is_medicated %}<a class="ui-badge ui-badge-danger hover:underline" href="{{ dog_url }}?next={{ customer_profile_url|urlencode }}%23customer-dogs-title#dog-care-title">{% trans "Medication" %}<span class="sr-only"> · {{ pet.name }}</span></a>{% endif %}
+                  {% if pet.is_allergic %}<a class="ui-badge ui-badge-warning hover:underline" href="{{ dog_url }}?next={{ customer_profile_url|urlencode }}%23customer-dogs-title#dog-care-title">{% trans "Allergies" %}<span class="sr-only"> · {{ pet.name }}</span></a>{% endif %}
+                </div>
+              {% endif %}
             </div>
-            <div class="mt-4 flex justify-end gap-2 border-t border-primary-100 pt-4"><a href="{% url 'pets:detail' pet.pk %}" class="ui-btn ui-btn-secondary">{% trans "View" %}</a><a href="{% url 'pets:update' pet.pk %}" class="ui-btn ui-btn-secondary">{% trans "Edit" %}</a></div>
+            <a href="{% url 'pets:update' pet.pk %}?next={{ customer_profile_url|urlencode }}%23customer-dogs-title" class="ui-btn ui-btn-ghost ui-btn-compact">{% trans "Edit" %}<span class="sr-only"> {{ pet.name }}</span></a>
           </article>
-        {% endfor %}
-      </div>
-    {% else %}<p class="ui-empty">{% trans "No dogs found." %}</p>{% endif %}
-  </section>
+        {% empty %}<p class="ui-help">{% trans "No dogs found." %}</p>{% endfor %}
+      </section>
 
-  <section aria-labelledby="customer-activities-title">
-    <h2 id="customer-activities-title" class="mb-4 font-serif text-2xl font-bold text-primary-950">{% trans "Daycare and training services" %}</h2>
-    {% if activity_entitlements %}
-      <div class="grid gap-5 md:grid-cols-2">
+      <section class="ui-card" aria-labelledby="customer-bookings-title">
+        <h2 id="customer-bookings-title" class="management-extra-title scroll-mt-24">{% trans "Recent bookings" %}</h2>
+        {% if bookings %}
+          <div class="management-extra-sections mt-4">{% for booking in bookings %}{% include "hotel/partials/booking_card.html" with booking=booking current_date=current_date %}{% endfor %}</div>
+          {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+        {% else %}<p class="ui-help">{% trans "No recent bookings." %}</p>{% endif %}
+      </section>
+
+      <section class="ui-card" aria-labelledby="customer-activities-title">
+        <h2 id="customer-activities-title" class="management-extra-title scroll-mt-24">{% trans "Daycare and training services" %}</h2>
         {% for entitlement in activity_entitlements %}
-          <article class="ui-card">
-            <div class="flex items-start justify-between gap-3">
-              <div><h3 class="font-bold text-primary-950">{{ entitlement.item_name_snapshot }}</h3><p class="text-sm text-primary-600">{{ entitlement.pet.name }} · {{ entitlement.get_offering_mode_snapshot_display }}</p></div>
-              <span class="ui-badge {% if entitlement.status == 'active' %}ui-badge-success{% elif entitlement.status == 'pending' or entitlement.status == 'suspended' or entitlement.status == 'cancel_at_period_end' %}ui-badge-warning{% else %}ui-badge-danger{% endif %}">{{ entitlement.get_status_display }}</span>
+          <article class="management-price-group">
+            <div class="management-price-heading">
+              <div><h3 class="management-price-group-title">{{ entitlement.item_name_snapshot }}</h3><p class="ui-help">{{ entitlement.pet.name }} · {{ entitlement.get_offering_mode_snapshot_display }}</p></div>
+              <span class="ui-badge {% if entitlement.status == 'active' %}ui-badge-success{% elif entitlement.status == 'pending' or entitlement.status == 'suspended' or entitlement.status == 'cancel_at_period_end' %}ui-badge-warning{% else %}ui-badge-neutral{% endif %}">{{ entitlement.get_status_display }}</span>
             </div>
-            {% if entitlement.offering_mode_snapshot == 'pack' %}<p class="mt-4 text-sm">{% trans "Remaining credits" %}: <strong>{{ entitlement.credit_balance }}</strong></p>{% endif %}
-            {% if entitlement.access_blocked_at %}<p class="ui-alert ui-alert-danger mt-4 text-sm"><strong>{% trans "Access blocked" %}:</strong> {{ entitlement.access_blocked_reason }}</p>{% endif %}
-            <div class="mt-4 border-t border-primary-100 pt-4">
-              {% if entitlement.offering_mode_snapshot == 'subscription' %}
-                <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:subscription_detail' entitlement.pk %}">{% trans "Manage subscription" %}</a>
+            {% if entitlement.offering_mode_snapshot == 'pack' %}<p class="ui-help">{% trans "Remaining credits" %} <strong>{{ entitlement.credit_balance }}</strong></p>{% endif %}
+            {% if entitlement.access_blocked_at %}<p class="ui-alert ui-alert-danger mt-3"><strong>{% trans "Access blocked" %}</strong>{% if request.user.is_staff %} {{ entitlement.access_blocked_reason }}{% endif %}</p>{% endif %}
+            <div class="mt-3">
+              {% if request.user.is_staff %}
+                {% if entitlement.offering_mode_snapshot == 'subscription' %}
+                  <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:subscription_detail' entitlement.pk %}">{% trans "Manage subscription" %}</a>
+                {% else %}
+                  <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:entitlement_detail' entitlement.pk %}">{% trans "Manage purchase" %}</a>
+                {% endif %}
               {% else %}
-                <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:entitlement_detail' entitlement.pk %}">{% trans "Manage purchase" %}</a>
+                <a class="ui-link" href="{% url 'activities:portal' %}">{% trans "Go to my services" %}</a>
               {% endif %}
             </div>
           </article>
-        {% endfor %}
-      </div>
-    {% else %}<p class="ui-empty">{% trans "No daycare or training service yet." %}</p>{% endif %}
-  </section>
+        {% empty %}<p class="ui-help">{% trans "No daycare or training service yet." %}</p>{% endfor %}
+      </section>
+    </div>
+    <div class="management-extra-sections">
+      {% if not user_obj.is_staff %}
+      <section class="ui-card" aria-labelledby="customer-contact-title">
+        <h2 id="customer-contact-title" class="management-extra-title">{% trans "Billing details" %}</h2>
+        <dl class="management-review-list">
+            <div><dt>{% trans "VAT" %}</dt><dd>{{ customer_profile.tax_number|default:"—" }}</dd></div>
+            {% if request.user.is_staff and customer_profile %}
+              <div><dt>TOConline</dt><dd>{{ customer_profile.get_toconline_sync_status_display }}</dd></div>
+            {% endif %}
+        </dl>
+      </section>
+      {% endif %}
+      {% if not user_obj.is_staff and not request.user.is_staff %}
+        <section class="ui-card">
+          <h2 class="management-extra-title">{% trans "Documents" %}</h2>
+          <a class="ui-link mt-3 inline-block" href="{% url 'backoffice:customer_documents' user_obj.pk %}">{% trans "Invoices and credit notes" %}</a>
+        </section>
+      {% endif %}
+      {% if user_obj.pk == request.user.pk or request.user.is_staff and not user_obj.is_staff %}
+        <section class="ui-card">
+          <h2 class="management-extra-title">{% trans "Account access" %}</h2>
+          <div class="management-heading-actions mt-3">
+            {% if user_obj.pk == request.user.pk %}
+              <a class="ui-btn ui-btn-secondary" href="{% url 'accounts:password_change' %}">{% trans "Change password" %}</a>
+            {% else %}
+              {% if not user_obj.has_usable_password and user_obj.is_active %}
+                <form action="{% url 'backoffice:customer_invitation_resend' user_obj.pk %}" method="post">
+                  {% csrf_token %}<button type="submit" class="ui-btn ui-btn-secondary">{% trans "Resend invitation" %}</button>
+                </form>
+              {% endif %}
+              <a href="{% url 'backoffice:customer_password_set' user_obj.pk %}" class="ui-btn ui-btn-secondary">{% trans "Set password" %}</a>
+              <form action="{% url 'backoffice:user_toggle_active' user_obj.pk %}" method="post">
+                {% csrf_token %}<button type="submit" class="ui-btn {% if user_obj.is_active %}ui-btn-danger-outline{% else %}ui-btn-secondary{% endif %}">{% if user_obj.is_active %}{% trans "Deactivate" %}{% else %}{% trans "Activate" %}{% endif %}</button>
+              </form>
+            {% endif %}
+          </div>
+        </section>
+      {% endif %}
+    </div>
+  </div>
 {% endblock %}

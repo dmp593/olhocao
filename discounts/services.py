@@ -134,7 +134,7 @@ def quote_promotion(
             % {"amount": minimum}
         )
 
-    discount_amount = _discount_amount(promotion, eligible_amount)
+    discount_amount = calculate_discount_amount(promotion, eligible_amount)
     allocations = allocate_discount(eligible_lines, discount_amount)
     return PromotionQuote(
         promotion=promotion,
@@ -323,7 +323,11 @@ def _line_is_eligible(
         return False
     if catalog_offer_ids and line.catalog_offer_id not in catalog_offer_ids:
         return False
-    if host_catalog_type_ids and line.host_catalog_type_id not in host_catalog_type_ids:
+    if (
+        line.sale_channel == SaleChannel.ADD_ON
+        and host_catalog_type_ids
+        and line.host_catalog_type_id not in host_catalog_type_ids
+    ):
         return False
     if pet_ids and line.pet_id not in pet_ids:
         return False
@@ -347,7 +351,7 @@ def _service_dates_are_eligible(line, promotion):
     return True
 
 
-def _discount_amount(promotion, eligible_amount):
+def calculate_discount_amount(promotion, eligible_amount):
     if promotion.discount_type == DiscountType.FIXED:
         return min(money(promotion.value), eligible_amount)
     return min(

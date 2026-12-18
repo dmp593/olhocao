@@ -1,0 +1,16 @@
+{% load i18n %}
+{% if stay.has_care_details %}
+  <details class="hotel-ops-care"{% if view == "care" %} open{% endif %}>
+    <summary class="text-sm font-bold text-primary-950">
+      <span class="sr-only">{% blocktranslate with dog=stay.pet.name %}Care for {{ dog }}{% endblocktranslate %} · </span>
+      {% if stay.pet.is_medicated %}<span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}
+      {% if stay.pet.is_allergic %}<span class="ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}
+      {% if stay.pet.has_notes or stay.notes.strip or stay.booking.notes.strip %}<span class="ui-badge ui-badge-info">{% trans "Notes" %}</span>{% endif %}
+    </summary>
+    <div class="mt-2">
+      {% include "hotel/partials/operational_stay_care_values.html" with stay=stay only %}
+      {% url 'hotel:booking_detail' stay.booking_id as detail_url %}
+      <a class="hotel-ops-link ui-link mt-2" href="{{ detail_url }}{% if return_url %}?next={{ return_url|urlencode:'' }}{% endif %}#stay-{{ stay.pk }}-care">{% trans "Care in booking" %}</a>
+    </div>
+  </details>
+{% endif %}

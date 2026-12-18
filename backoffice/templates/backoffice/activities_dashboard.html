@@ -1,14 +1,14 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Daycare and training operations" %} | OlhóCão{% endblock %}
+{% block title %}{% trans "Daycare and training operations" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
   {% url 'backoffice:activity_session_create' as create_session_url %}
   {% include "ui/page_header.html" with kicker=_("Operations") title=_("Daycare and training") subtitle=_("A single operational view for attendance, care priorities, capacity and subscription payment issues.") action_url=create_session_url action_label=_("Schedule session") %}
   {% include "backoffice/partials/operations_subnav.html" %}
 
-  <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  <div class="ui-detail-facts ui-detail-summary mb-6 grid gap-4">
     {% include "ui/stat_card.html" with label=_("Sessions today") value=stats.sessions_today %}
     {% include "ui/stat_card.html" with label=_("Dogs today") value=stats.dogs_today %}
     {% include "ui/stat_card.html" with label=_("Medication today") value=stats.medical_today %}
@@ -35,17 +35,17 @@
       <span class="text-sm text-primary-600">{% trans "Standalone services and hotel extras awaiting action" %}</span>
     </div>
     {% if open_fulfilments %}
-      <div class="ui-table-wrap">
-        <table class="ui-table">
-          <thead><tr><th>{% trans "Service" %}</th><th>{% trans "Customer and dog" %}</th><th>{% trans "Preference" %}</th><th>{% trans "Status" %}</th><th>{% trans "Action" %}</th></tr></thead>
-          <tbody class="divide-y divide-primary-100">
+      <div class="ui-table-wrap management-operation-list">
+        <table class="ui-table management-operation-table" role="table" aria-labelledby="service-requests-title">
+          <thead role="rowgroup"><tr role="row"><th id="service-request-service" role="columnheader" scope="col">{% trans "Service" %}</th><th id="service-request-customer-and-dog" role="columnheader" scope="col">{% trans "Customer and dog" %}</th><th id="service-request-preference" role="columnheader" scope="col">{% trans "Preference" %}</th><th id="service-request-status" role="columnheader" scope="col">{% trans "Status" %}</th><th id="service-request-action" role="columnheader" scope="col">{% trans "Action" %}</th></tr></thead>
+          <tbody role="rowgroup" class="divide-y divide-primary-100">
             {% for fulfilment in open_fulfilments %}
-              <tr>
-                <td><strong>{{ fulfilment.source_label }}</strong>{% if fulfilment.booking_service_id %}<br><span class="text-xs text-primary-500">{% blocktranslate with booking_id=fulfilment.booking_service.stay.booking_id %}Hotel booking #{{ booking_id }}{% endblocktranslate %}</span>{% endif %}</td>
-                <td><a class="font-bold hover:underline" href="{% url 'backoffice:user_detail' fulfilment.customer.user_id %}">{{ fulfilment.customer.user.get_full_name|default:fulfilment.customer.user.username }}</a><br>{{ fulfilment.pet.name }}{% if fulfilment.pet.is_medicated %} <span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}</td>
-                <td>{% if fulfilment.scheduled_starts_at %}<strong>{{ fulfilment.scheduled_starts_at|date:'d/m/Y H:i' }}</strong>{% elif fulfilment.preferred_date %}{{ fulfilment.preferred_date|date:'d/m/Y' }}{% if fulfilment.preferred_time %} · {{ fulfilment.preferred_time|time:'H:i' }}{% endif %}{% else %}{% trans "Team chooses" %}{% endif %}</td>
-                <td><span class="ui-badge {% if fulfilment.status == 'scheduled' %}ui-badge-info{% else %}ui-badge-warning{% endif %}">{{ fulfilment.get_status_display }}</span></td>
-                <td><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:service_fulfilment_detail' fulfilment.pk %}">{% trans "Manage" %}</a></td>
+              <tr role="row">
+                <td role="cell" headers="service-request-service"><span class="management-operation-label" aria-hidden="true">{% trans "Service" %}</span><div class="management-operation-value"><strong>{{ fulfilment.source_label }}</strong>{% if fulfilment.booking_service_id %}<br><span class="text-xs text-primary-500">{% blocktranslate with booking_id=fulfilment.booking_service.stay.booking_id %}Hotel booking #{{ booking_id }}{% endblocktranslate %}</span>{% endif %}</div></td>
+                <td role="cell" headers="service-request-customer-and-dog"><span class="management-operation-label" aria-hidden="true">{% trans "Customer and dog" %}</span><div class="management-operation-value"><a class="font-bold hover:underline" href="{% url 'backoffice:user_detail' fulfilment.customer.user_id %}">{{ fulfilment.customer.user.get_full_name|default:fulfilment.customer.user.username }}</a><br>{{ fulfilment.pet.name }}{% if fulfilment.pet.is_medicated %} <span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}</div></td>
+                <td role="cell" headers="service-request-preference"><span class="management-operation-label" aria-hidden="true">{% trans "Preference" %}</span><div class="management-operation-value">{% if fulfilment.scheduled_starts_at %}<strong>{{ fulfilment.scheduled_starts_at|date:'d/m/Y H:i' }}</strong>{% elif fulfilment.preferred_date %}{{ fulfilment.preferred_date|date:'d/m/Y' }}{% if fulfilment.preferred_time %} · {{ fulfilment.preferred_time|time:'H:i' }}{% endif %}{% else %}{% trans "Team chooses" %}{% endif %}</div></td>
+                <td role="cell" headers="service-request-status"><span class="management-operation-label" aria-hidden="true">{% trans "Status" %}</span><div class="management-operation-value"><span class="ui-badge {% if fulfilment.status == 'scheduled' %}ui-badge-info{% else %}ui-badge-warning{% endif %}">{{ fulfilment.get_status_display }}</span></div></td>
+                <td role="cell" headers="service-request-action"><span class="management-operation-label" aria-hidden="true">{% trans "Action" %}</span><div class="management-operation-value"><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:service_fulfilment_detail' fulfilment.pk %}?next={{ request.get_full_path|urlencode }}%23service-requests-title">{% trans "Manage request" %}</a></div></td>
               </tr>
             {% endfor %}
           </tbody>
@@ -57,28 +57,25 @@
   </section>
 
   {% if reservations %}
-    <div class="ui-table-wrap">
-      <table class="ui-table">
-        <thead><tr><th>{% trans "Session" %}</th><th>{% trans "Customer and dog" %}</th><th>{% trans "Care priority" %}</th><th>{% trans "Service" %}</th><th>{% trans "Status" %}</th><th>{% trans "Actions" %}</th></tr></thead>
-        <tbody class="divide-y divide-primary-100">
+    <div class="ui-table-wrap management-operation-list">
+      <table class="ui-table management-operation-table" role="table" aria-label="{% trans 'Reservations' %}">
+        <thead role="rowgroup"><tr role="row"><th id="activity-reservation-session" role="columnheader" scope="col">{% trans "Session" %}</th><th id="activity-reservation-customer-and-dog" role="columnheader" scope="col">{% trans "Customer and dog" %}</th><th id="activity-reservation-care-priority" role="columnheader" scope="col">{% trans "Care priority" %}</th><th id="activity-reservation-service" role="columnheader" scope="col">{% trans "Service" %}</th><th id="activity-reservation-status" role="columnheader" scope="col">{% trans "Status" %}</th><th id="activity-reservation-actions" role="columnheader" scope="col">{% trans "Actions" %}</th></tr></thead>
+        <tbody role="rowgroup" class="divide-y divide-primary-100">
         {% for reservation in reservations %}
-          <tr>
-            <td><strong>{{ reservation.session.title }}</strong><br><span class="text-sm text-slate-500">{{ reservation.session.starts_at|date:"d/m/Y H:i" }}</span></td>
-            <td><a class="font-bold hover:underline" href="{% url 'backoffice:user_detail' reservation.entitlement.customer.user_id %}">{{ reservation.entitlement.customer.user.get_full_name|default:reservation.entitlement.customer.user.username }}</a><br>{{ reservation.pet.name }}</td>
-            <td><div class="flex flex-wrap gap-1">{% if reservation.pet.is_medicated %}<span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}{% if reservation.pet.is_allergic %}<span class="ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}{% if not reservation.pet.is_medicated and not reservation.pet.is_allergic %}—{% endif %}</div></td>
-            <td>{{ reservation.entitlement.item_name_snapshot }}</td>
-            <td><span class="ui-badge {% if reservation.status == 'booked' %}ui-badge-info{% elif reservation.status == 'attended' %}ui-badge-success{% elif reservation.status == 'no_show' %}ui-badge-warning{% else %}ui-badge-danger{% endif %}">{{ reservation.get_status_display }}</span></td>
-            <td>
-              {% if reservation.status == 'booked' %}
-              <div class="flex flex-wrap gap-1">
-                <form method="post" action="{% url 'backoffice:activity_reservation_status' reservation.pk %}" class="flex gap-1">
-                  {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-                  <button class="ui-btn ui-btn-secondary" type="submit" name="status" value="attended">{% trans "Attended" %}</button>
-                  <button class="ui-btn ui-btn-ghost" type="submit" name="status" value="no_show">{% trans "No-show" %}</button>
-                </form>
-                <a class="ui-btn ui-btn-danger" href="{% url 'backoffice:activity_reservation_cancel' reservation.pk %}?next={{ request.get_full_path|urlencode }}">{% trans "Cancel" %}</a>
-              </div>
-              {% endif %}
+          <tr role="row" id="activity-reservation-{{ reservation.pk }}">
+            <td role="cell" headers="activity-reservation-session"><span class="management-operation-label" aria-hidden="true">{% trans "Session" %}</span><div class="management-operation-value"><a class="ui-link font-bold" href="{% url 'backoffice:activity_session_detail' reservation.session_id %}?next={{ request.get_full_path|urlencode }}%23activity-reservation-{{ reservation.pk }}">{{ reservation.session.title }}</a><br><span class="text-sm text-slate-500">{{ reservation.session.starts_at|date:"d/m/Y H:i" }}</span></div></td>
+            <td role="cell" headers="activity-reservation-customer-and-dog"><span class="management-operation-label" aria-hidden="true">{% trans "Customer and dog" %}</span><div class="management-operation-value"><a class="font-bold hover:underline" href="{% url 'backoffice:user_detail' reservation.entitlement.customer.user_id %}">{{ reservation.entitlement.customer.user.get_full_name|default:reservation.entitlement.customer.user.username }}</a><br>{{ reservation.pet.name }}</div></td>
+            <td role="cell" headers="activity-reservation-care-priority"><span class="management-operation-label" aria-hidden="true">{% trans "Care priority" %}</span><div class="management-operation-value"><div class="flex flex-wrap gap-1">{% if reservation.pet.is_medicated %}<span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}{% if reservation.pet.is_allergic %}<span class="ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}{% if not reservation.pet.is_medicated and not reservation.pet.is_allergic %}—{% endif %}</div></div></td>
+            <td role="cell" headers="activity-reservation-service"><span class="management-operation-label" aria-hidden="true">{% trans "Service" %}</span><div class="management-operation-value">{{ reservation.entitlement.item_name_snapshot }}</div></td>
+            <td role="cell" headers="activity-reservation-status"><span class="management-operation-label" aria-hidden="true">{% trans "Status" %}</span><div class="management-operation-value">
+              {% include "backoffice/partials/activity_reservation_status.html" with reservation=reservation only %}
+              {% if reservation.access_warning and reservation.status == 'booked' %}<p class="mt-1 text-sm font-bold">{{ reservation.access_warning }}</p>{% endif %}
+            </div></td>
+            <td role="cell" headers="activity-reservation-actions">
+              {% if reservation.can_record_attendance or reservation.can_cancel %}
+                <span class="management-operation-label" aria-hidden="true">{% trans "Actions" %}</span><div class="management-operation-value">
+              {% include "backoffice/partials/activity_reservation_actions.html" with reservation=reservation return_url=request.get_full_path %}
+              </div>{% endif %}
             </td>
           </tr>
         {% endfor %}

@@ -1,0 +1,1 @@
+<span class="ui-badge {% if reservation.status == 'booked' %}ui-badge-info{% elif reservation.status == 'attended' %}ui-badge-success{% elif reservation.status == 'no_show' %}ui-badge-warning{% else %}ui-badge-danger{% endif %}">{{ reservation.get_status_display }}</span>

@@ -9,6 +9,8 @@ from .models import (
     BookingStay,
     BookingStayMedia,
     CatalogItem,
+    EasypayWebhook,
+    FiscalSubmissionRejection,
     PaymentAttempt,
     PaymentEvent,
 )
@@ -62,9 +64,21 @@ class CatalogItemAdmin(admin.ModelAdmin):
         "is_active",
         "last_seen_at",
         "remote_deleted_at",
+        "sync_status",
+        "sync_error",
+        "publication_started_at",
+        "sync_attempted_at",
+        "synced_at",
         "created_at",
         "updated_at",
     )
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            super().save_model(request, obj, form, change)
+        elif form.changed_data:
+            # Keep synchronization fields written after the admin loaded the item.
+            obj.save(update_fields=(*form.changed_data, "updated_at"))
 
     @admin.display(boolean=True, description="Image")
     def has_image(self, item):
@@ -150,6 +164,29 @@ class PaymentEventAdmin(ReadOnlyFinancialAdmin):
         "received_at",
     )
     search_fields = ("fingerprint", "provider_event_id", "payment_attempt__merchant_reference")
+
+
+@admin.register(EasypayWebhook)
+class EasypayWebhookAdmin(ReadOnlyFinancialAdmin):
+    list_display = ("id", "event_type", "reference", "received_at", "attempts", "last_failure")
+    list_filter = ("event_type", "provider_status", "last_failure")
+    search_fields = ("reference", "provider_id", "transaction_id")
+
+
+@admin.register(FiscalSubmissionRejection)
+class FiscalSubmissionRejectionAdmin(ReadOnlyFinancialAdmin):
+    list_display = (
+        "id",
+        "reference",
+        "document_type",
+        "rejected_at",
+        "reviewed_by",
+        "reviewed_at",
+        "retry_started_at",
+        "resolved_at",
+    )
+    list_filter = ("document_type", "rejected_at", "resolved_at")
+    search_fields = ("reference",)
 
 
 @admin.register(BookingEvent)

@@ -8,7 +8,8 @@ duplicado.
 
 | Dado | Fonte de verdade | Cópia local |
 | --- | --- | --- |
-| Produto, serviço, preço, IVA, imagem e utilização | OlhóCão | `CatalogItem` autoritativo |
+| Tipo de serviço, nome público, imagem e regras de utilização | Olhó Cão | `CatalogType`, `CatalogLevel` e `CatalogOffer` |
+| Nome fiscal, preço com IVA e taxa | Olhó Cão para artigos geridos no site, TOConline para importados | `CatalogItem` |
 | Projeção de artigo para faturação | TOConline | ID, fingerprint e estado de sincronização |
 | Dados fiscais do cliente | OlhóCão | `CustomerProfile` autoritativo |
 | Identificador fiscal do cliente e documentos emitidos | TOConline | ID e estado de sincronização |
@@ -37,19 +38,23 @@ Gestão > Catálogo ----> CatalogItem local ----> preço público / reserva / pa
                   ID + fingerprint              mantém venda local e retry
 ```
 
-O código `OC-S-*`/`OC-P-*` identifica artigos publicados pelo site sem depender
-de metadata não documentada. A publicação consulta primeiro esse código, por
-isso recupera de uma resposta perdida sem duplicar o artigo. Uma diferença
-manual no TOConline fica `diverged`, visível no backoffice, e nunca substitui
-silenciosamente o preço local.
+O código `OC-S-*`/`OC-P-*` identifica artigos publicados pelo site. Em caso
+de resposta perdida, o job procura o código e verifica a correspondência
+antes de enviar outra criação. Uma diferença manual no TOConline fica
+`diverged` e é visível na gestão sem substituir o preço gerido pelo site.
 
-Artigos antigos podem ser importados do TOConline. Permanecem ERP-managed até o
-administrador criar um sucessor local. A disponibilidade de um artigo local não
-depende do ERP; a de um importado depende de continuar presente remotamente.
+Os artigos importados podem ser associados uma vez a um preço ou plano
+através de **Usar no site**. A associação mantém o registo fiscal, o preço bruto
+e o IVA importados. O tipo, o nível, os termos e o nome público ficam no catálogo
+local. A opção começa visível só para a equipa.
 
-Uma alteração fiscal a um artigo já publicado cria uma nova versão local e uma
-nova projeção remota. Reservas, contratos e documentos antigos continuam ligados
-à versão e aos snapshots originais.
+O importador lê o catálogo paginado antes de assinalar artigos ausentes. Se o
+preço bruto de um artigo ficar indeterminado, conserva o último valor válido e
+assinala a falha. Uma associação nova exige dados sincronizados e válidos.
+
+Uma alteração fiscal a um artigo importado ou já publicado cria uma versão
+local própria, que segue para sincronização. Reservas, contratos e documentos
+antigos continuam ligados à versão e aos snapshots originais.
 
 ## Fluxo financeiro
 
@@ -73,6 +78,10 @@ cancelamento elegível
 Pagamento, documento e email são consistências independentes. Depois de a
 Easypay confirmar uma captura, uma falha no TOConline ou email nunca reverte o
 pagamento. Os comandos de retry completam os efeitos pendentes.
+
+A página de retorno mostra o estado registado. A verificação manual no browser
+usa POST autenticado com CSRF e consulta a Easypay antes de atualizar o estado.
+Os webhooks autenticados e os jobs continuam a fazer a reconciliação.
 
 Uma nota de crédito nunca é emitida apenas porque foi pedido um reembolso. O
 documento corretivo nasce depois da confirmação da Easypay; estados pendentes,
@@ -130,10 +139,21 @@ referenciam explicitamente os níveis elegíveis; nunca inferem acesso a partir 
 nomes como Premium, GOLD ou FreePass. Alterar o nome comercial não altera regras
 nem reservas existentes.
 
-Alterações de data ou hora notificam os clientes com reserva e ficam registadas
-com o período anterior e o novo. Cancelar uma sessão exige motivo, cancela cada
-reserva de forma auditável, devolve os créditos aplicáveis e envia notificações.
-Sessões canceladas e os respetivos eventos nunca são apagados.
+Um cão só pode ter uma reserva para a mesma atividade em horários sobrepostos,
+mesmo com dois contratos. Horários contíguos e atividades distintas são permitidos.
+Ao mover uma sessão com reservas, a Gestão verifica os limites de acesso pago,
+o uso semanal quando muda a semana e as reservas sobrepostas. As sessões com
+presenças, faltas ou cancelamentos tardios registados conservam o horário. Uma
+edição feita sobre uma versão antiga pede para recarregar a sessão.
+
+As alterações de horário aceites ficam registadas com o horário anterior e o
+novo e notificam os clientes com reserva. Cancelar uma sessão exige motivo,
+cancela cada reserva de forma auditável, devolve os créditos aplicáveis e envia
+notificações. As sessões canceladas e os respetivos eventos ficam no histórico.
+Cada envio é registado por evento e reserva na mesma transação da alteração.
+O `retry_payment_notifications` retoma falhas de email e distribui os lotes de
+avisos no idioma guardado em cada contrato. O motivo de cancelamento escrito
+pela equipa consta do email aos tutores afetados.
 
 Os serviços opcionais são configurados numa área central do catálogo. Uma
 associação ao tipo é herdada pelos níveis; uma associação ao nível aplica-se a
@@ -164,8 +184,12 @@ o histórico. Consulte o [guia do catálogo](catalog-and-optional-services.md).
 - Webhooks exigem Basic Auth e nunca confiam apenas no payload recebido.
 - Uploads validam extensão, MIME declarado, assinatura do ficheiro, tamanho,
   quantidade de chunks e nomes.
-- Media de reservas é descarregada por uma view autenticada. O proxy não pode
-  expor `/media/stay_media/` diretamente.
+- Fotografias dos cães e media das reservas são servidos ao titular e à equipa
+  por vistas autenticadas. As fotografias operacionais de treinadores ficam
+  reservadas à equipa. O proxy deve servir diretamente só o media público do
+  catálogo e do conteúdo do site. [Proxy e volumes](deployment.md#3-proxy-e-volumes)
+- Respostas autenticadas incluem `private, no-store`. Os logs usam o percurso
+  da rota e ocultam os tokens de recuperação de palavra-passe.
 - Segredos pertencem ao ambiente, nunca à base de código.
 - Django aplica HTTPS/cookies/HSTS em produção, CSP com nonce por resposta,
   `Permissions-Policy`, CSRF
@@ -173,11 +197,10 @@ o histórico. Consulte o [guia do catálogo](catalog-and-optional-services.md).
 
 ## Sistema de interface
 
-Os templates usam três layouts finos sobre a mesma base: `public.html` para o
-site comercial, `customer_portal.html` para a área autenticada e
-`backoffice.html` para operações. As duas áreas de trabalho herdam de
-`patterned.html`, que aplica o fundo temático uma única vez e evita diferenças
-entre páginas.
+Os templates usam a mesma base. O site público usa `public.html`, a área do
+cliente usa `customer_portal.html` sobre `patterned.html` e a equipa usa
+`backoffice.html` com navegação lateral e estilos próprios de Gestão em
+`assets/css/management.css`.
 
 Elementos recorrentes vivem em `olhocao/templates/ui`: cabeçalhos, cartões,
 estados vazios, campos de formulário, indicadores, confirmações e o progresso
@@ -231,5 +254,7 @@ frontoffice/
   context_processors.py  contactos, parceiros e redes sociais partilhados
 
 backoffice/
+  catalog_imports.py     revisão e associação de artigos importados
+  payments.py            consulta dos movimentos de pagamento e estados fiscais
   site_content.py        registo explícito das coleções editoriais permitidas
 ```

@@ -1,0 +1,58 @@
+{% load i18n %}
+<section class="promotion-panel promotion-review" aria-labelledby="promotion-review-title">
+  <h2 id="promotion-review-title">{{ review.data.code }}</h2>
+  <p class="promotion-review-value">
+    {% if review.data.discount_type == 'percentage' %}{{ review.data.value|floatformat:"-4" }}%{% else %}{{ review.data.value|floatformat:"-4" }} €{% endif %}
+  </p>
+  <dl class="promotion-summary">
+    <div><dt>{% trans "Eligible purchases" %}</dt><dd>{{ review.channels|join:", " }}</dd></div>
+    {% for label, scope in review.scopes %}
+      <div><dt>{{ label }}</dt><dd>{{ scope|join:", " }}</dd></div>
+    {% endfor %}
+    <div>
+      <dt>{% trans "Code validity" %}</dt>
+      <dd>
+        {% if review.data.starts_at or review.data.ends_at %}
+          {% if review.data.starts_at %}<span>{% blocktrans with date=review.data.starts_at|date:"SHORT_DATETIME_FORMAT" %}From {{ date }}{% endblocktrans %}</span>{% endif %}
+          {% if review.data.ends_at %}<span>{% blocktrans with date=review.data.ends_at|date:"SHORT_DATETIME_FORMAT" %}Until {{ date }}{% endblocktrans %}</span>{% endif %}
+        {% else %}
+          {% trans "No date restriction" %}
+        {% endif %}
+      </dd>
+    </div>
+    {% if review.data.service_starts_on or review.data.service_ends_on %}
+      <div>
+        <dt>{% trans "Eligible service dates" %}</dt>
+        <dd>
+          {% if review.data.service_starts_on %}<span>{% blocktrans with date=review.data.service_starts_on|date:"SHORT_DATE_FORMAT" %}From {{ date }}{% endblocktrans %}</span>{% endif %}
+          {% if review.data.service_ends_on %}<span>{% blocktrans with date=review.data.service_ends_on|date:"SHORT_DATE_FORMAT" %}Through {{ date }}{% endblocktrans %}</span>{% endif %}
+        </dd>
+      </div>
+    {% endif %}
+    <div>
+      <dt>{% trans "Usage limits" %}</dt>
+      <dd>
+        {% if review.data.max_redemptions or review.data.max_redemptions_per_customer %}
+          {% if review.data.max_redemptions %}<span>{% blocktrans with count=review.data.max_redemptions %}{{ count }} in total{% endblocktrans %}</span>{% endif %}
+          {% if review.data.max_redemptions_per_customer %}<span>{% blocktrans with count=review.data.max_redemptions_per_customer %}{{ count }} per customer{% endblocktrans %}</span>{% endif %}
+        {% else %}
+          {% trans "Unlimited uses" %}
+        {% endif %}
+      </dd>
+    </div>
+    {% if review.data.minimum_eligible_amount_eur %}
+      <div><dt>{% trans "Minimum eligible subtotal (€)" %}</dt><dd>{{ review.data.minimum_eligible_amount_eur|floatformat:2 }} €</dd></div>
+    {% endif %}
+    <div><dt>{% trans "Status for new purchases" %}</dt><dd>{% if review.data.is_active %}{% trans "Enabled" %}{% else %}{% trans "Inactive" %}{% endif %}</dd></div>
+  </dl>
+  {% if review.subscription %}
+    <p class="promotion-callout">{% trans "The agreed discount applies to every billing cycle of the new subscription, including renewals. Editing or disabling the code affects future contracts only." %}</p>
+  {% endif %}
+  <form method="post" class="promotion-actions">
+    {% csrf_token %}
+    {{ form.expected_updated_at }}
+    {% for name, value in review.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button type="submit" name="action" value="save" class="ui-btn ui-btn-primary">{% if object %}{% trans "Save discount" %}{% else %}{% trans "Create discount" %}{% endif %}</button>
+    <button type="submit" name="action" value="edit" class="ui-btn ui-btn-secondary">{% trans "Back to editing" %}</button>
+  </form>
+</section>

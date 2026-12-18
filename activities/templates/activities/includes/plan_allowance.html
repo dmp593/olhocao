@@ -1,0 +1,16 @@
+{% load i18n %}
+{% with workflow=entitlement.offering.catalog_offer.catalog_type.workflow %}
+  {% if entitlement.offering_mode_snapshot == "subscription" %}
+    {% if workflow == "full_day_slot" %}
+      {% blocktranslate count count=entitlement.sessions_per_week_snapshot %}Up to {{ count }} day per week{% plural %}Up to {{ count }} days per week{% endblocktranslate %}
+    {% else %}
+      {% blocktranslate count count=entitlement.sessions_per_week_snapshot %}Up to {{ count }} session per week{% plural %}Up to {{ count }} sessions per week{% endblocktranslate %}
+    {% endif %}
+  {% elif workflow == "full_day_slot" %}
+    {% blocktranslate count count=entitlement.credit_balance %}{{ count }} daycare day left{% plural %}{{ count }} daycare days left{% endblocktranslate %}
+  {% elif workflow == "timed_slot" %}
+    {% blocktranslate count count=entitlement.credit_balance %}{{ count }} session left{% plural %}{{ count }} sessions left{% endblocktranslate %}
+  {% else %}
+    {% blocktranslate count count=entitlement.credit_balance %}{{ count }} credit left{% plural %}{{ count }} credits left{% endblocktranslate %}
+  {% endif %}
+{% endwith %}

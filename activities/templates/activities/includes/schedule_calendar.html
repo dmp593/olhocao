@@ -1,0 +1,113 @@
+{% load i18n %}
+<section class="ui-card activity-calendar min-w-0" id="activity-calendar" aria-labelledby="schedule-day-heading">
+  <h2 class="font-serif text-xl font-bold text-primary-950" id="schedule-day-heading">{% trans "Choose a day" %}</h2>
+  <div class="activity-calendar-month mt-3">
+    <h3 class="font-bold text-primary-950" id="schedule-calendar-month">{{ calendar_month|date:"YEAR_MONTH_FORMAT"|capfirst }}</h3>
+    {% if previous_month_url %}
+      <a class="activity-calendar-arrow activity-calendar-previous" href="{{ previous_month_url }}#activity-calendar" aria-label="{% trans 'Previous month' %}">
+        <span aria-hidden="true">{% include "icons/chevron_left.html" with class="size-5" %}</span>
+      </a>
+    {% else %}
+      <button class="activity-calendar-arrow activity-calendar-previous" type="button" disabled aria-label="{% trans 'Previous month' %}">
+        <span aria-hidden="true">{% include "icons/chevron_left.html" with class="size-5" %}</span>
+      </button>
+    {% endif %}
+    {% if next_month_url %}
+      <a class="activity-calendar-arrow activity-calendar-next" href="{{ next_month_url }}#activity-calendar" aria-label="{% trans 'Next month' %}">
+        <span aria-hidden="true">{% include "icons/chevron_right.html" with class="size-5" %}</span>
+      </a>
+    {% else %}
+      <button class="activity-calendar-arrow activity-calendar-next" type="button" disabled aria-label="{% trans 'Next month' %}">
+        <span aria-hidden="true">{% include "icons/chevron_right.html" with class="size-5" %}</span>
+      </button>
+    {% endif %}
+  </div>
+  <table class="activity-calendar-table mt-2" aria-labelledby="schedule-calendar-month" aria-describedby="schedule-calendar-legend{% if calendar_last_available_day and selected_entitlement or calendar_horizon_date and not selected_entitlement %} schedule-calendar-coverage{% endif %}">
+    <thead>
+      <tr>
+        <th scope="col" abbr="{% trans 'Monday' %}">
+          <span class="sr-only">{% trans "Monday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Mon" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Mo" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Tuesday' %}">
+          <span class="sr-only">{% trans "Tuesday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Tue" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Tu" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Wednesday' %}">
+          <span class="sr-only">{% trans "Wednesday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Wed" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "We" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Thursday' %}">
+          <span class="sr-only">{% trans "Thursday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Thu" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Th" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Friday' %}">
+          <span class="sr-only">{% trans "Friday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Fri" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Fr" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Saturday' %}">
+          <span class="sr-only">{% trans "Saturday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Sat" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Sa" %}</span>
+        </th>
+        <th scope="col" abbr="{% trans 'Sunday' %}">
+          <span class="sr-only">{% trans "Sunday" %}</span>
+          <span class="activity-calendar-weekday" aria-hidden="true">{% trans "Sun" %}</span>
+          <span class="activity-calendar-weekday-compact" aria-hidden="true">{% trans "Su" %}</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for week in calendar_weeks %}
+        <tr>
+          {% for day in week %}
+            <td>
+              {% if day.in_month %}
+                {% if day.today %}{% trans "Today" as today_label %}{% endif %}
+                {% if day.available or day.state == "full" or day.state == "closed" or day.state == "booked" or day.state == "weekly_limit" or day.state == "trainer_unavailable" or day.state == "unavailable" %}
+                  <a class="activity-calendar-day {% if day.available %}activity-calendar-available{% else %}activity-calendar-unavailable{% endif %}{% if day.today %} activity-calendar-today{% endif %}"
+                     href="{{ day.url }}#schedule-times"{% if day.available %} data-available{% endif %}{% if day.selected %} aria-current="date"{% endif %}
+                     aria-label="{{ day.date|date:'l' }}, {{ day.date|date:'DATE_FORMAT' }}{% if day.today %} · {{ today_label }}{% endif %}{% if day.message %} · {{ day.message }}{% elif day.available %} · {% trans 'Times available' %}{% endif %}"
+                     {% if day.message %}title="{{ day.message }}"{% endif %}>
+                    <time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:"j" }}</time>
+                  </a>
+                {% else %}
+                  <span class="activity-calendar-day activity-calendar-unavailable{% if day.today %} activity-calendar-today{% endif %}"{% if day.message %} title="{{ day.message }}"{% endif %}{% if day.selected %} aria-current="date"{% endif %}>
+                    <time datetime="{{ day.date|date:'Y-m-d' }}" aria-hidden="true">{{ day.date|date:"j" }}</time>
+                    <span class="sr-only">{{ day.date|date:"DATE_FORMAT" }}{% if day.today %} · {{ today_label }}{% endif %}{% if day.message %} · {{ day.message }}{% endif %}{% if day.selected %} · {% trans "Selected day" %}{% endif %}</span>
+                  </span>
+                {% endif %}
+              {% endif %}
+            </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <ul class="activity-calendar-legend mt-3 text-sm text-primary-600" id="schedule-calendar-legend" role="list">
+    <li><span class="activity-calendar-marker activity-calendar-marker-open" aria-hidden="true"></span>{% trans "Times available" %}</li>
+    <li><span class="activity-calendar-marker activity-calendar-marker-closed" aria-hidden="true"></span>{% trans "No times" %}</li>
+    <li><span class="activity-calendar-marker activity-calendar-marker-today" aria-hidden="true"></span>{% trans "Today" %}</li>
+  </ul>
+  {% if calendar_last_available_day and selected_entitlement %}
+    {% get_current_language as calendar_language %}
+    <p class="mt-3 text-sm text-primary-600" id="schedule-calendar-coverage">
+      {% if selected_trainer %}
+        {% blocktranslate with trainer=selected_trainer.name %}Last available day with {{ trainer }}{% endblocktranslate %}
+      {% else %}
+        {% trans "Last available day for this plan" %}
+      {% endif %}
+      <span aria-hidden="true"> · </span>
+      <time datetime="{{ calendar_last_available_day|date:'Y-m-d' }}">{% if calendar_language == "pt" %}{{ calendar_last_available_day|date:"DATE_FORMAT"|lower }}{% else %}{{ calendar_last_available_day|date:"DATE_FORMAT" }}{% endif %}</time>
+    </p>
+  {% elif calendar_horizon_date and not selected_entitlement %}
+    <p class="mt-3 text-sm text-primary-600" id="schedule-calendar-coverage">
+      {% blocktranslate with date=calendar_horizon_date|date:"DATE_FORMAT" %}Plans cover dates through {{ date }}{% endblocktranslate %}
+    </p>
+  {% endif %}
+</section>

@@ -1,4 +1,8 @@
 {% extends "layouts/customer_portal.html" %}
 {% load i18n %}
 {% block title %}{% trans "Account updated" %} | Olhó Cão{% endblock %}
-{% block portal_content %}{% url 'accounts:user_change' as action_url %}{% url 'frontoffice:home' as secondary_url %}{% include "ui/status_card.html" with icon_template="icons/check_circle.html" title=_("Account updated") description=_("Your contact and billing information has been saved.") action_url=action_url action_label=_("Review account") secondary_url=secondary_url secondary_label=_("Back to website") only %}{% endblock %}
+{% block portal_content %}
+  {% url 'accounts:dashboard' as action_url %}
+  {% url 'accounts:user_change' as secondary_url %}
+  {% include "ui/status_card.html" with icon_template="icons/check_circle.html" title=_("Account updated") description=_("Your contact and billing information has been saved.") action_url=action_url action_label=_("Back to overview") secondary_url=secondary_url secondary_label=_("Account details") only %}
+{% endblock %}

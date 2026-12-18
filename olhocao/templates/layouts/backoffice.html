@@ -1,8 +1,18 @@
-{% extends "layouts/patterned.html" %}
+{% extends "base.html" %}
+{% load i18n static %}
 
+{% block body_class %}management-shell{% endblock %}
+{% block main_class %}management-main{% endblock %}
+{% block layout_styles %}<link href="{% static 'css/management.css' %}" rel="stylesheet">{% endblock %}
 {% block navigation %}{% include "components/backoffice_nav.html" %}{% endblock %}
+{% block assisted_booking_banner %}{% endblock %}
 {% block footer %}{% endblock %}
+{% block main_messages %}{% endblock %}
 
-{% block patterned_content %}
-  {% block backoffice_content %}{% endblock %}
+{% block content %}
+  {% include "components/assisted_customer_banner.html" %}
+  <div class="management-content">
+    {% block management_messages %}{% include "components/messages.html" with message_spacing="mb-5" %}{% endblock %}
+    {% block shared_content %}{% block backoffice_content %}{% endblock %}{% endblock %}
+  </div>
 {% endblock %}

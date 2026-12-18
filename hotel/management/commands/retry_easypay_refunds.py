@@ -1,7 +1,6 @@
 import logging
 
 from django.core.management.base import BaseCommand
-from django.db.models import Q
 
 from hotel.models import (
     BookingRefund,
@@ -10,11 +9,14 @@ from hotel.models import (
     PaymentStatus,
 )
 from hotel.services.payments import (
+    REFUND_CAPTURE_REVIEW,
+    REFUND_REQUEST_REJECTED,
     PaymentGatewayError,
     reconcile_pending_refund,
     request_refund,
 )
 from hotel.services.refunds import (
+    REFUND_RETRY_REVIEW,
     reconcile_booking_refund,
     retry_booking_refund_request,
 )
@@ -30,9 +32,9 @@ class Command(BaseCommand):
         retried = 0
         failed = 0
         pending_booking_refunds = BookingRefund.objects.filter(
-            status=BookingRefundStatus.PENDING,
+            status__in=(BookingRefundStatus.PENDING, BookingRefundStatus.FAILED),
             provider_refund_id__gt="",
-        )
+        ).exclude(provider_error=REFUND_RETRY_REVIEW)
         for refund in pending_booking_refunds.iterator():
             try:
                 result = reconcile_booking_refund(refund)
@@ -47,12 +49,9 @@ class Command(BaseCommand):
                     reconciled += 1
 
         interrupted_booking_refunds = BookingRefund.objects.filter(
-            Q(status=BookingRefundStatus.FAILED)
-            | Q(
-                status=BookingRefundStatus.PENDING,
-                provider_refund_id="",
-            )
-        )
+            status__in=(BookingRefundStatus.PENDING, BookingRefundStatus.FAILED),
+            provider_refund_id="",
+        ).exclude(provider_error__in=(REFUND_REQUEST_REJECTED, REFUND_RETRY_REVIEW))
         for refund in interrupted_booking_refunds.iterator():
             try:
                 retry_booking_refund_request(refund)
@@ -65,7 +64,7 @@ class Command(BaseCommand):
                 )
 
         pending_payments = PaymentAttempt.objects.filter(
-            status=PaymentStatus.REFUND_PENDING,
+            status__in=(PaymentStatus.REFUND_PENDING, PaymentStatus.REFUND_FAILED),
             provider_refund_id__gt="",
         )
         for payment in pending_payments.iterator():
@@ -85,10 +84,10 @@ class Command(BaseCommand):
                     reconciled += 1
 
         payments = PaymentAttempt.objects.filter(
-            Q(status=PaymentStatus.REFUND_FAILED)
-            | Q(status=PaymentStatus.REFUND_PENDING, provider_refund_id=""),
+            status__in=(PaymentStatus.REFUND_PENDING, PaymentStatus.REFUND_FAILED),
+            provider_refund_id="",
             refund_amount_eur__isnull=False,
-        )
+        ).exclude(last_error__in=(REFUND_REQUEST_REJECTED, REFUND_CAPTURE_REVIEW))
 
         for payment in payments.iterator():
             try:

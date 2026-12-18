@@ -14,16 +14,16 @@
   {% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle only %}
 
   <form method="post"
-        class="ui-card mx-auto max-w-5xl overflow-hidden p-0"
+        class="ui-card management-legal-editor mx-auto max-w-5xl p-0"
         data-legal-document-editor>
     {% csrf_token %}
 
-    <section class="grid gap-6 border-b border-primary-200 p-5 sm:p-8" aria-labelledby="document-details-title">
+    <section class="management-legal-panel border-b border-primary-200" aria-labelledby="document-details-title">
       <h2 id="document-details-title" class="font-serif text-2xl font-bold text-primary-950">
         {% trans "Document Details" %}
       </h2>
       {% trans "There were errors with your submission" as document_error_title %}
-      {% include "ui/form_errors.html" with errors=doc_form.non_field_errors title=document_error_title only %}
+      {% include "ui/form_errors.html" with form=doc_form title=document_error_title only %}
       <div class="grid gap-5 md:grid-cols-2">
         {% include "ui/form_field.html" with field=doc_form.doc_type only %}
         {% include "ui/form_field.html" with field=doc_form.effective_date only %}
@@ -34,8 +34,8 @@
       </div>
     </section>
 
-    <section class="grid gap-6 p-5 sm:p-8" aria-labelledby="document-sections-title">
-      <div class="flex flex-wrap items-center justify-between gap-4">
+    <section class="management-legal-panel" aria-labelledby="document-sections-title">
+      <div class="management-legal-toolbar">
         <h2 id="document-sections-title" class="font-serif text-2xl font-bold text-primary-950">
           {% trans "Document Sections" %}
         </h2>
@@ -45,16 +45,16 @@
         </button>
       </div>
 
-      {% include "ui/form_errors.html" with errors=section_formset.non_form_errors title=section_error_title only %}
+      {% include "ui/form_errors.html" with errors=section_formset.non_form_errors title=section_error_title focus=True only %}
       {{ section_formset.management_form }}
-      <div class="grid gap-6" data-legal-sections>
+      <div class="management-legal-stack" data-legal-sections>
         {% for section_form, clause_formset in section_rows %}
           {% include "backoffice/partials/legal_section_form.html" with section_form=section_form clause_formset=clause_formset section_index=forloop.counter0 section_number=forloop.counter section_error_title=section_error_title clause_error_title=clause_error_title only %}
         {% endfor %}
       </div>
     </section>
 
-    <div class="border-t border-primary-200 bg-primary-50 p-5 sm:px-8 sm:py-6">
+    <div class="management-legal-panel rounded-b-2xl border-t border-primary-200 bg-primary-50">
       {% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label wrapper_class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between" only %}
     </div>
 

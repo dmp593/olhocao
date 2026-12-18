@@ -1,0 +1,13 @@
+{% load i18n %}
+<section class="promotion-panel promotion-example" aria-labelledby="promotion-example-title" data-discount-example data-empty-price="—">
+  <h2 id="promotion-example-title">{% trans "Price example" %}</h2>
+  <p class="promotion-note">{% trans "An order made up entirely of eligible items." %}</p>
+  <dl class="promotion-prices">
+    <div><dt>{% trans "Before discount" %}</dt><dd data-example-subtotal>{{ example_subtotal|floatformat:2 }} €</dd></div>
+    <div><dt>{% trans "After discount" %}</dt><dd data-example-total>{% if example_total is not None %}{{ example_total|floatformat:2 }} €{% else %}—{% endif %}</dd></div>
+  </dl>
+  {% if not reviewing %}
+    <p class="promotion-note" data-example-channels hidden></p>
+    <p class="promotion-note" data-subscription-example hidden>{% trans "The agreed price applies to every cycle, including renewals." %}</p>
+  {% endif %}
+</section>

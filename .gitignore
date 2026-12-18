@@ -513,6 +513,7 @@ pyrightconfig.json
 .backup/
 .staticfiles/
 .e2e/
+.demo/
 playwright-report/
 test-results/
 

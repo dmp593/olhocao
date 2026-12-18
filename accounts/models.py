@@ -39,6 +39,7 @@ class CustomerProfile(models.Model):
         db_index=True,
     )
     toconline_sync_error = models.TextField(blank=True)
+    toconline_creation_identity = models.CharField(max_length=64, blank=True, editable=False)
     toconline_sync_attempted_at = models.DateTimeField(null=True, blank=True)
     toconline_synced_at = models.DateTimeField(null=True, blank=True)
 
@@ -52,3 +53,41 @@ class CustomerProfile(models.Model):
 
     def __str__(self):
         return self.user.get_full_name() or f"{self.user.username} · {self.user.email}"
+
+
+class NotificationDelivery(models.Model):
+    record_type = models.CharField(max_length=100)
+    record_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=100)
+    claimed_until = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    discarded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=("sent_at", "discarded_at", "next_attempt_at"),
+                name="notification_retry_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("record_type", "record_id", "name"),
+                name="unique_notification_delivery",
+            ),
+        ]
+
+
+class AccountEmailLock(models.Model):
+    """Serialize writes to a normalized email without altering legacy accounts."""
+
+    key = models.PositiveSmallIntegerField(primary_key=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(key__lt=64),
+                name="account_email_lock_key_in_range",
+            ),
+        ]

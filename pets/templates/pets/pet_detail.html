@@ -4,39 +4,76 @@
 {% block title %}{{ pet.name }} | Olhó Cão{% endblock %}
 
 {% block portal_content %}
-  {% trans "Dog profile" as kicker %}
-  {% include "ui/page_header.html" with kicker=kicker title=pet.name subtitle=pet.breed only %}
+<div class="customer-payment-flow">
+  {% if request.user.is_staff %}
+    {% include "ui/breadcrumb.html" with url=management_back_url label=management_back_label only %}
+    {% include "ui/page_header.html" with title=pet.name subtitle=pet.breed action_url=dog_edit_url action_label=_("Edit dog profile") only %}
+    <div class="mb-5 flex flex-wrap items-center gap-3 [overflow-wrap:anywhere]">
+      {% if pet.photo %}<img class="size-16 shrink-0 rounded-xl object-cover" src="{{ pet.photo_url }}" alt="">{% endif %}
+      <a class="ui-link" href="{{ dog_customer_url }}">{{ pet.owner }}</a>
+      {% if pet.is_medicated %}<a class="ui-badge ui-badge-danger" href="#dog-care-title">{% trans "Medication" %}</a>{% endif %}
+      {% if pet.is_allergic %}<a class="ui-badge ui-badge-warning" href="#dog-care-title">{% trans "Allergies" %}</a>{% endif %}
+      {% if not pet.is_vaccinated %}<a class="ui-badge ui-badge-warning" href="#dog-care-title">{% trans "Vaccination not confirmed" %}</a>{% endif %}
+    </div>
+  {% else %}
+    <a class="ui-back-link mb-4 min-h-11" href="{% url 'pets:list' %}">
+      <span aria-hidden="true">{% include "icons/arrow_left.html" with class="size-4" %}</span>
+      {% trans "Back to my dogs" %}
+    </a>
+    {% url 'pets:update' pet.pk as edit_url %}
+    {% include "ui/page_header.html" with title=pet.name subtitle=pet.breed action_url=edit_url|add:"?from=profile" action_label=_("Edit profile") only %}
+  {% endif %}
 
-  <div class="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-    <aside class="ui-card h-fit">
-      <div class="aspect-square overflow-hidden rounded-2xl bg-primary-100">{% if pet.photo %}<img src="{{ pet.photo.url }}" alt="{{ pet.name }}" class="size-full object-cover">{% else %}<div class="flex size-full items-center justify-center">{% include "icons/paw.html" with class="size-20 text-primary-300" %}</div>{% endif %}</div>
-      <div class="mt-5 flex flex-wrap gap-2"><a href="{% url 'pets:update' pet.pk %}" class="ui-btn ui-btn-primary flex-1">{% trans "Edit" %}</a><a href="{% url 'pets:delete' pet.pk %}" class="ui-btn ui-btn-danger flex-1">{% trans "Delete" %}</a></div>
-      <a href="{% url 'pets:list' %}" class="ui-btn ui-btn-ghost mt-2 w-full">{% trans "Back to dogs" %}</a>
-    </aside>
+  {% if pet.deleted_at %}<p class="ui-alert ui-alert-warning mb-5">{% trans "This dog's profile has been removed." %}</p>{% endif %}
+  <div class="ui-detail-layout">
+    <div class="grid gap-6{% if not request.user.is_staff %} ui-detail-panels ui-detail-panels-pet{% endif %}">
+      {% if not request.user.is_staff %}
+      <div class="ui-card h-fit">
+        <div class="aspect-square overflow-hidden rounded-2xl bg-primary-100" aria-hidden="true">
+          {% if pet.photo %}<img src="{{ pet.photo_url }}" alt="" class="size-full object-cover">{% else %}<div class="flex size-full items-center justify-center">{% include "icons/paw.html" with class="size-20 text-primary-300" %}</div>{% endif %}
+        </div>
+      </div>
+      {% endif %}
 
-    <div class="space-y-6">
-      <section class="ui-card" aria-labelledby="dog-identity-title">
-        <h2 id="dog-identity-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Identity" %}</h2>
-        <dl class="mt-5 grid gap-4 sm:grid-cols-2">
-          {% if request.user.is_staff %}<div><dt class="text-sm font-bold text-primary-600">{% trans "Customer" %}</dt><dd class="mt-1"><a class="text-accent-700 hover:underline" href="{% url 'backoffice:user_detail' pet.owner.user_id %}">{{ pet.owner }}</a></dd></div>{% endif %}
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Species" %}</dt><dd class="mt-1">{{ pet.species.name }}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Breed" %}</dt><dd class="mt-1">{{ pet.breed }}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Birthdate" %}</dt><dd class="mt-1">{{ pet.birthdate|date:"d/m/Y" }}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Weight" %}</dt><dd class="mt-1">{{ pet.weight_kg|default:"—" }}{% if pet.weight_kg %} kg{% endif %}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Height" %}</dt><dd class="mt-1">{{ pet.height_cm|default:"—" }}{% if pet.height_cm %} cm{% endif %}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-600">{% trans "Microchip" %}</dt><dd class="mt-1">{{ pet.microship_number|default:"—" }}</dd></div>
-        </dl>
-      </section>
+      <div class="space-y-5">
+        <section class="ui-card" aria-labelledby="dog-identity-title">
+          <h2 id="dog-identity-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Identity" %}</h2>
+          <dl class="ui-detail-facts mt-4 grid gap-4">
+            {% if request.user.is_staff or pet.species.name_en != "Dog" %}<div><dt class="text-sm font-bold text-primary-600">{% trans "Species" %}</dt><dd class="mt-1">{{ pet.species.name }}</dd></div>{% endif %}
+            <div><dt class="text-sm font-bold text-primary-600">{% trans "Sex" %}</dt><dd class="mt-1">{{ pet.get_gender_display|capfirst }}</dd></div>
+            <div><dt class="text-sm font-bold text-primary-600">{% trans "Birthdate" %}</dt><dd class="mt-1"><time datetime="{{ pet.birthdate|date:'Y-m-d' }}">{{ pet.birthdate|date:"DATE_FORMAT" }}</time></dd></div>
+            {% if pet.weight_kg is not None %}<div><dt class="text-sm font-bold text-primary-600">{% trans "Weight" %}</dt><dd class="mt-1">{{ pet.weight_kg|floatformat:"-2" }} kg</dd></div>{% endif %}
+            {% if pet.height_cm is not None %}<div><dt class="text-sm font-bold text-primary-600">{% trans "Height" %}</dt><dd class="mt-1">{{ pet.height_cm|floatformat:"-2" }} cm</dd></div>{% endif %}
+            {% if pet.microship_number %}<div><dt class="text-sm font-bold text-primary-600">{% trans "Microchip" %}</dt><dd class="mt-1">{{ pet.microship_number }}</dd></div>{% endif %}
+          </dl>
+        </section>
 
-      <section class="ui-card" aria-labelledby="dog-care-title">
-        <h2 id="dog-care-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Health and care" %}</h2>
-        <div class="mt-4 flex flex-wrap gap-2"><span class="ui-badge {% if pet.is_vaccinated %}ui-badge-success{% else %}ui-badge-warning{% endif %}">{% if pet.is_vaccinated %}{% trans "Vaccinated" %}{% else %}{% trans "Vaccination not confirmed" %}{% endif %}</span><span class="ui-badge {% if pet.is_sterilized %}ui-badge-success{% else %}ui-badge-neutral{% endif %}">{% if pet.is_sterilized %}{% trans "Sterilized" %}{% else %}{% trans "Not sterilized" %}{% endif %}</span></div>
-        <dl class="mt-5 grid gap-5 sm:grid-cols-2">
-          <div><dt class="text-sm font-bold text-primary-700">{% trans "Medication" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.medication|default:"—" }}</dd></div>
-          <div><dt class="text-sm font-bold text-primary-700">{% trans "Allergies" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.allergies|default:"—" }}</dd></div>
-          <div class="sm:col-span-2"><dt class="text-sm font-bold text-primary-700">{% trans "Notes" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.notes|default:"—" }}</dd></div>
-        </dl>
-      </section>
+        <section class="ui-card" aria-labelledby="dog-care-title">
+          <h2 id="dog-care-title" class="scroll-mt-24 font-serif text-xl font-bold text-primary-950">{% trans "Health and care" %}</h2>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <span class="ui-badge {% if pet.is_vaccinated %}ui-badge-success{% else %}ui-badge-warning{% endif %}">{% if pet.is_vaccinated %}{% trans "Vaccinated" %}{% else %}{% trans "Vaccination not confirmed" %}{% endif %}</span>
+            <span class="ui-badge {% if pet.is_sterilized %}ui-badge-success{% else %}ui-badge-neutral{% endif %}">{% if pet.is_sterilized %}{% trans "Sterilized" %}{% else %}{% trans "Not sterilized" %}{% endif %}</span>
+          </div>
+          {% if pet.medication or pet.allergies or pet.notes %}
+            <dl class="ui-detail-facts mt-5 grid gap-5">
+              {% if pet.medication %}<div><dt class="text-sm font-bold text-primary-700">{% trans "Medication" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.medication }}</dd></div>{% endif %}
+              {% if pet.allergies %}<div><dt class="text-sm font-bold text-primary-700">{% trans "Allergies" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.allergies }}</dd></div>{% endif %}
+              {% if pet.notes %}<div class="col-span-full"><dt class="text-sm font-bold text-primary-700">{% trans "Notes" %}</dt><dd class="mt-1 whitespace-pre-line">{{ pet.notes }}</dd></div>{% endif %}
+            </dl>
+          {% else %}
+            <p class="mt-3 text-sm text-primary-600">{% trans "No medication, allergies or care notes have been added." %}</p>
+          {% endif %}
+        </section>
+
+        <div class="flex flex-wrap gap-2">
+          {% if pet.deleted_at and request.user.is_staff %}
+            <form action="{% url 'pets:restore' pet.pk %}" method="post">{% csrf_token %}<button type="submit" class="ui-btn ui-btn-secondary">{% trans "Restore" %}</button></form>
+          {% else %}
+            <a class="ui-back-link min-h-11" href="{% url 'pets:delete' pet.pk %}">{% trans "Remove dog" %}</a>
+          {% endif %}
+        </div>
+      </div>
     </div>
   </div>
+</div>
 {% endblock %}

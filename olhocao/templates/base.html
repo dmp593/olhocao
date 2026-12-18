@@ -4,67 +4,52 @@
 <!DOCTYPE html>
 <html lang="{{ request.LANGUAGE_CODE }}" data-theme-preference="auto">
 	<head>
-    <title>{% block title %}Olhó Cão Centro Canino | Hotel para cães em Leiria, Portugal{% endblock %}</title>
-		<meta charset="UTF-8">
-		<link rel="icon" href="{% static 'paws.svg' %}" type="image/svg+xml">
-		<link rel="canonical" href="{% block canonical_url %}{{ request.build_absolute_uri }}{% endblock %}"/>
-		
-		<meta name="viewport" content="width=device-width, initial-scale=1.0">
-		<meta name="color-scheme" content="light dark">
-		<meta name="theme-color" content="#ffffff">
-		<meta http-equiv="X-UA-Compatible" content="ie=edge">
-		<meta name="description" content="{% block meta_description %}Cuidados, hotel, ATL e treino para o seu melhor amigo em Leiria.{% endblock %}"/>
-		
-		<meta property="og:title" content="Olhó Cão Centro Canino | Hotel para cães em Leiria, Portugal"/>
-		<meta property="og:description" content="Cuidados e diversão para o seu melhor amigo. Treinos, passeios, banhos e tosquias, atl para cães. Descubra os melhores serviços para o seu cãopanheiro. Olhó Cão Centro Canino, olhamos por eles."/>
-		<meta property="og:url" content="https://www.olhocao.pt/"/>
-		<meta property="og:site_name" content="OlhóCão Centro Canino"/>
-		<meta property="og:type" content="website"/>
-		<meta property="og:image" content="https://www.olhocao.pt/static/images/services/park-play.webp"/>
-		
-		<script type="application/ld+json" {% csp_nonce_attr %}>
-			{
-				"@context": "https://schema.org/",
-				"@type": "LocalBusiness",
-				"name": "OlhóCão Centro Canino",
-				"url": "https://www.olhocao.pt/",
-				"image": "https://www.olhocao.pt/static/images/services/park-play.webp",
-				"address": {
-					"@type": "PostalAddress",
-					"addressCountry": "PT",
-					"addressLocality": "Leiria"
-				},
-				"telephone": "+351 916 749 407"
-			}
-		</script>
-		<script type="application/ld+json" {% csp_nonce_attr %}>
-			{
-				"@context": "https://schema.org/",
-				"@type": "WebSite",
-				"name": "OlhóCão Centro Canino",
-				"url": "https://www.olhocao.pt/"
-			}
-		</script>
-		
-		<link rel="alternate" href="https://www.olhocao.pt/" hreflang="x-default"/>
-		<link rel="alternate" href="https://www.olhocao.pt/" hreflang="en"/>
-		<link rel="alternate" href="https://www.olhocao.pt/" hreflang="pt"/>
-		
-		<meta name="twitter:card" content="summary_large_image"/>
-		<meta name="twitter:title" content="Olhó Cão Centro Canino | Hotel para cães em Leiria, Portugal"/>
-		<meta name="twitter:description" content="Cuidados e diversão para o seu melhor amigo. Treinos, passeios, banhos e tosquias, atl para cães. Descubra os melhores serviços para o seu cãopanheiro. Olhó Cão Centro Canino, olhamos por eles."/>
-		<meta name="twitter:image" content="https://www.olhocao.pt/static/images/services/park-play.webp"/>
+    <title>{% block title %}{% trans "Olhó Cão | Dog care in Leiria" %}{% endblock %}</title>
+    <meta charset="UTF-8">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <link rel="icon" href="{% static 'paws.svg' %}" type="image/svg+xml">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff">
+    {% trans "Hotel, daycare and training for your dog in Leiria." as default_description %}
+    <meta name="description" content="{% block meta_description %}{{ default_description }}{% endblock %}">
+    {% if seo_public %}
+      <link rel="canonical" href="{{ seo_canonical_url }}">
+      <meta property="og:title" content="{% trans 'Olhó Cão | Dog care in Leiria' %}">
+      <meta property="og:description" content="{{ default_description }}">
+      <meta property="og:url" content="{{ seo_canonical_url }}">
+      <meta property="og:site_name" content="Olhó Cão Centro Canino">
+      <meta property="og:type" content="website">
+      <meta property="og:image" content="{{ seo_image_url }}">
+      <meta name="twitter:card" content="summary_large_image">
+      <meta name="twitter:title" content="{% trans 'Olhó Cão | Dog care in Leiria' %}">
+      <meta name="twitter:description" content="{{ default_description }}">
+      <meta name="twitter:image" content="{{ seo_image_url }}">
+      <script type="application/ld+json" {% csp_nonce_attr %}>
+        {"@context":"https://schema.org/","@type":"LocalBusiness",
+         "name":"Olhó Cão Centro Canino","url":"{{ seo_base_url|escapejs }}",
+         "image":"{{ seo_image_url|escapejs }}"{% if site_settings.primary_phone %},
+         "telephone":"{{ site_settings.primary_phone|escapejs }}"{% endif %}}
+      </script>
+      <script type="application/ld+json" {% csp_nonce_attr %}>
+        {"@context":"https://schema.org/","@type":"WebSite",
+         "name":"Olhó Cão Centro Canino","url":"{{ seo_base_url|escapejs }}"}
+      </script>
+    {% else %}
+      <meta name="robots" content="noindex, nofollow">
+    {% endif %}
 		<script src="{% static 'js/components/theme.js' %}"></script>
 		<link href="{% static 'css/styles.css' %}" rel="stylesheet">
+	{% block layout_styles %}{% endblock %}
 	{% block styles %}{% endblock %}
 	</head>
 
-	<body class="flex min-h-screen flex-col font-sans leading-normal tracking-normal">
+	<body class="flex min-h-screen flex-col font-sans leading-normal tracking-normal {% block body_class %}{% endblock %}">
 			<a class="ui-skip-link" href="#main-content">{% trans "Skip to main content" %}</a>
-			{% include "components/messages.html" %}
 			{% block navigation %}{% include "components/navbar.html" %}{% endblock %}
-			{% include "components/assisted_customer_banner.html" %}
-			<main id="main-content" tabindex="-1" class="mt-20 flex-grow {% if assisted_customer %}pt-20 sm:pt-14{% endif %}">
+			{% block assisted_booking_banner %}{% include "components/assisted_customer_banner.html" %}{% endblock %}
+			<main id="main-content" tabindex="-1" class="{% block main_class %}mt-20 flex-grow {% if assisted_customer %}pt-20 sm:pt-14{% endif %}{% endblock %}">
+				{% block main_messages %}{% include "components/messages.html" with message_spacing="ui-container pt-6" %}{% endblock %}
 				{% block content %}{% endblock %}
 			</main>
 			{% block footer %}{% include "components/footer.html" %}{% endblock %}

@@ -1,25 +1,30 @@
-{% extends 'layouts/public.html' %}
-{% load static %}
-{% load i18n %}
+{% extends "layouts/service_discovery.html" %}
+{% load i18n static %}
 
-{% block title %}{% trans "Pricing" %} · OlhóCão{% endblock %}
+{% block title %}{% trans "Pricing" %} · Olhó Cão{% endblock %}
 
-{% block public_content %}
-<section id="pricing" class="ui-page">
-  <div class="ui-container">
-    {% include "ui/public_page_header.html" with eyebrow=site_settings.pricing_eyebrow title=site_settings.pricing_title subtitle=site_settings.pricing_subtitle icon="icons/tag.html" only %}
-
-    {% if families %}
-      <div class="mt-10 grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {% for family in families %}
-          {% include "ui/catalog_family_card.html" with family=family %}
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="mt-10">
-        {% include "ui/empty_state.html" with title=_("Prices are being updated") description=_("Contact our team for current availability.") %}
-      </div>
+{% block page_content %}
+<section id="pricing"{% if not is_customer %} class="ui-page"{% endif %}>
+  <div{% if not is_customer %} class="ui-container"{% endif %}>
+    {% if is_customer %}
+      {% include "ui/page_header.html" with title=site_settings.pricing_title subtitle=site_settings.pricing_subtitle only %}
     {% endif %}
+    <div class="catalog-prices">
+      {% if not is_customer %}
+        {% include "ui/public_page_header.html" with eyebrow=site_settings.pricing_eyebrow title=site_settings.pricing_title subtitle=site_settings.pricing_subtitle compact=True only %}
+      {% endif %}
+      {% if families %}
+        <div class="catalog-price-list">
+          {% for family in families %}
+            {% include "ui/catalog_family_card.html" with family=family only %}
+          {% endfor %}
+        </div>
+      {% else %}
+        {% include "ui/empty_state.html" with title=_("Prices are being updated") description=_("Contact our team for current availability.") %}
+      {% endif %}
+    </div>
   </div>
 </section>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/frontoffice/pricing.js' %}" defer></script>{% endblock %}

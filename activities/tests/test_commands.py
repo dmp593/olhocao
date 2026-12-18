@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
@@ -32,6 +33,162 @@ class ActivityRecoveryCommandTests(TestCase):
             unit_price_eur_snapshot=offering.price_eur,
             merchant_reference="recovery-subscription",
         )
+
+    @patch("activities.management.commands.maintain_activities.issue_activity_document_safely")
+    @patch("activities.services.billing.issue_activity_document_safely")
+    @patch("activities.management.commands.maintain_activities.EasypayClient")
+    def test_waiting_pack_is_only_recovered_when_payment_and_capture_are_confirmed(
+        self, easypay, capture_document, recovery_document
+    ):
+        offering = create_offering(mode=OfferingMode.PACK, remote_id="pack-with-lost-webhook")
+        pack = offering.entitlements.create(
+            customer=self.entitlement.customer,
+            pet=self.entitlement.pet,
+            status=EntitlementStatus.PENDING,
+            item_name_snapshot=offering.catalog_item.name,
+            unit_price_eur_snapshot=offering.price_eur,
+            merchant_reference="pack-with-lost-webhook",
+            provider_link_id="link-1",
+            payment_expires_at=timezone.now() + timedelta(days=1),
+        )
+        client = easypay.return_value
+        client.get_payment_link.return_value = {
+            "id": "link-1",
+            "status": "FINALIZED",
+            "payment": {"id": "payment-1", "capture": {"key": pack.merchant_reference}},
+        }
+        single = {
+            "id": "payment-1",
+            "key": pack.merchant_reference,
+            "value": "49.90",
+            "currency": "EUR",
+            "method": {"type": "MB"},
+        }
+        client.get_payment.return_value = {
+            **single,
+            "payment_status": "pending",
+            "captures": [{"id": "pack-capture-1", "status": "waiting"}],
+        }
+
+        call_command("maintain_activities", stdout=StringIO())
+        pack.refresh_from_db()
+        self.assertEqual(pack.status, EntitlementStatus.PENDING)
+        client.get_capture.assert_not_called()
+        capture_document.assert_not_called()
+        recovery_document.assert_not_called()
+
+        client.get_payment.return_value = {
+            **single,
+            "payment_status": "paid",
+            "captures": [{"id": "pack-capture-1", "status": "success"}],
+        }
+        client.get_capture.return_value = {
+            "id": "pack-capture-1",
+            "payment_id": "payment-1",
+            "payment_type": "single",
+            "transaction_key": pack.merchant_reference,
+            "value": "49.90",
+            "status": "success",
+            "refunds": [],
+        }
+        call_command("maintain_activities", stdout=StringIO())
+        call_command("maintain_activities", stdout=StringIO())
+
+        pack.refresh_from_db()
+        self.assertEqual(pack.status, EntitlementStatus.ACTIVE)
+        self.assertEqual(pack.provider_capture_id, "pack-capture-1")
+        self.assertEqual(pack.credit_entries.count(), 1)
+        self.assertEqual(client.get_payment_link.call_count, 2)
+        client.get_capture.assert_called_once_with("pack-capture-1")
+        capture_document.assert_called_once()
+
+    @patch("activities.management.commands.maintain_activities.EasypayClient")
+    def test_expired_link_without_payment_does_not_activate(self, easypay):
+        offering = create_offering(mode=OfferingMode.PACK, remote_id="expired-unpaid-link")
+        pack = offering.entitlements.create(
+            customer=self.entitlement.customer,
+            pet=self.entitlement.pet,
+            status=EntitlementStatus.PENDING,
+            item_name_snapshot=offering.catalog_item.name,
+            unit_price_eur_snapshot=offering.price_eur,
+            merchant_reference="expired-unpaid-link",
+            provider_link_id="link-expired",
+            payment_expires_at=timezone.now() - timedelta(minutes=1),
+        )
+        client = easypay.return_value
+        client.get_payment_link.return_value = {
+            "id": "link-expired",
+            "status": "ACTIVE",
+            "payment": {"capture": {"key": pack.merchant_reference}},
+        }
+
+        call_command("maintain_activities", stdout=StringIO())
+        pack.refresh_from_db()
+        self.assertEqual(pack.status, EntitlementStatus.PENDING)
+
+        client.get_payment_link.return_value["status"] = "EXPIRED"
+        call_command("maintain_activities", stdout=StringIO())
+
+        pack.refresh_from_db()
+        client.get_payment.assert_not_called()
+        self.assertEqual(pack.status, EntitlementStatus.EXPIRED)
+        self.assertFalse(pack.credit_entries.exists())
+
+    @patch("activities.management.commands.maintain_activities.issue_activity_document_safely")
+    @patch("activities.services.billing.issue_activity_document_safely")
+    @patch("activities.management.commands.maintain_activities.EasypayClient")
+    def test_subscription_reconciliation_skips_refunded_capture_and_recovers_new_one(
+        self, easypay, capture_document, recovery_document
+    ):
+        self.entitlement.status = EntitlementStatus.PENDING
+        self.entitlement.provider_subscription_id = "subscription-1"
+        self.entitlement.save(update_fields=("status", "provider_subscription_id"))
+        client = easypay.return_value
+        now = timezone.now()
+        client.get_subscription.return_value = {
+            "id": "subscription-1",
+            "key": self.entitlement.merchant_reference,
+            "currency": "EUR",
+            "value": 49.90,
+            "method": {"type": "CC", "status": "active"},
+            "transactions": [
+                {
+                    "id": capture_id,
+                    "key": self.entitlement.merchant_reference,
+                    "date": captured_at.isoformat(),
+                    "values": {"requested": 49.90, "paid": 49.90},
+                }
+                for capture_id, captured_at in (
+                    ("refunded-capture", now - timedelta(days=30)),
+                    ("new-capture", now - timedelta(days=2)),
+                )
+            ],
+        }
+
+        def capture_response(capture_id):
+            return {
+                "id": capture_id,
+                "status": "refunded" if capture_id == "refunded-capture" else "success",
+                "value": 49.90,
+                "payment_type": "subscription",
+                "payment_id": f"payment-for-{capture_id}",
+                "transaction_key": self.entitlement.merchant_reference,
+            }
+
+        client.get_capture.side_effect = capture_response
+        capture_document.return_value = None
+
+        call_command("maintain_activities", stdout=StringIO())
+        call_command("maintain_activities", stdout=StringIO())
+
+        self.entitlement.refresh_from_db()
+        self.assertEqual(self.entitlement.status, EntitlementStatus.ACTIVE)
+        self.assertEqual(self.entitlement.current_period_start, now - timedelta(days=2))
+        self.assertEqual(
+            self.entitlement.subscription_cycles.get().provider_capture_id, "new-capture"
+        )
+        self.assertEqual(client.get_capture.call_count, 2)
+        client.create_refund.assert_not_called()
 
     @patch("activities.management.commands.maintain_activities.expire_finished_entitlements")
     @patch("activities.management.commands.maintain_activities.issue_activity_credit_note")
@@ -98,6 +255,7 @@ class ActivityRecoveryCommandTests(TestCase):
             refund_status=RefundStatus.FAILED,
             refund_amount_eur=Decimal("12.50"),
             refund_reference="preserved-refund-reference",
+            provider_refund_id="previous-provider-refund",
         )
 
         call_command("maintain_activities", stdout=StringIO())

@@ -1,0 +1,155 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n static %}
+
+{% block title %}{% trans "New service" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  {% include "ui/breadcrumb.html" with url=catalog_url label=_("Services and prices") only %}
+  <div class="mt-4">
+    {% if review %}
+      {% include "ui/page_header.html" with title=_("Review new service") subtitle=form.cleaned_data.name_pt only %}
+    {% else %}
+      {% include "ui/page_header.html" with title=_("New service") subtitle=_("Set how customers book and add the first price.") only %}
+    {% endif %}
+  </div>
+
+  <ol class="management-steps" aria-label="{% trans 'Creation steps' %}">
+    <li {% if not form %}aria-current="step"{% endif %}><span>1</span>{% trans "Type of booking" %}</li>
+    <li {% if form and not review %}aria-current="step"{% endif %}><span>2</span>{% trans "Service and price" %}</li>
+    <li {% if review %}aria-current="step"{% endif %}><span>3</span>{% trans "Review" %}</li>
+  </ol>
+
+  {% if not form %}
+    <form method="get" class="management-extra-sections management-wizard-first">
+      <fieldset class="ui-card">
+        <legend class="sr-only">{% trans "How is it booked?" %}</legend>
+        <h2 class="management-extra-title" aria-hidden="true">{% trans "How is it booked?" %}</h2>
+        <div class="management-booking-types">
+          {% for key, option in workflows.items %}
+            <label>
+              <input type="radio" name="workflow" value="{{ key }}" required>
+              <span><strong>{{ option.0 }}</strong><small>{{ option.1 }}</small></span>
+            </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="management-extra-actions management-wizard-actions">
+        <a class="ui-btn ui-btn-ghost" href="{% url 'backoffice:catalog_type_create' %}">{% trans "Advanced creation" %}</a>
+        <a class="ui-btn ui-btn-secondary" href="{{ catalog_url }}">{% trans "Cancel" %}</a>
+        <button type="submit" class="ui-btn ui-btn-primary">{% trans "Continue" %}{% include "icons/chevron_right.html" with class="size-4" %}</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="management-extra-editor">
+      {% if review %}
+        <div class="management-extra-sections">
+          <section class="ui-card">
+            <h2 class="management-extra-title">{% trans "Booking" %}</h2>
+            <dl class="management-review-list">
+              <div><dt>{% trans "Type of booking" %}</dt><dd>{{ workflow.0 }}</dd></div>
+              {% if form.cleaned_data.level_name %}<div><dt>{% trans "Service variant" %}</dt><dd>{{ form.cleaned_data.level_name }}</dd></div>{% endif %}
+              {% if form.cleaned_data.capacity %}<div><dt>{% trans "Places available" %}</dt><dd>{{ form.cleaned_data.capacity }}</dd></div>{% endif %}
+              {% if form.cleaned_data.add_schedule %}
+                <div><dt>{% trans "Weekly schedule" %}</dt><dd>{{ weekday_labels|join:", " }}<br>{{ form.cleaned_data.starts_at|time:"H:i" }}–{{ form.cleaned_data.ends_at|time:"H:i" }}<br>{{ form.cleaned_data.starts_on|date:"DATE_FORMAT" }} – {{ form.cleaned_data.ends_on|date:"DATE_FORMAT" }}</dd></div>
+                {% if form.cleaned_data.trainer %}<div><dt>{% trans "Trainer" %}</dt><dd>{{ form.cleaned_data.trainer.name }}</dd></div>{% endif %}
+              {% endif %}
+            </dl>
+            {% if form.scheduled %}
+              <p class="ui-help">{% if form.cleaned_data.add_schedule %}{% trans "The weekly schedule is saved. Generate sessions from the calendar when you want to open places." %}{% else %}{% trans "Create sessions in the calendar to open places for bookings." %}{% endif %}</p>
+            {% endif %}
+          </section>
+          <section class="ui-card">
+            <h2 class="management-extra-title">{% trans "First price" %}</h2>
+            <dl class="management-review-list">
+              <div><dt>{{ form.initial_offer_name }}</dt><dd>{{ form.cleaned_data.price|floatformat:2 }} €{% if form.selected_workflow == 'date_range' %} {% trans "per night" %}{% endif %}</dd></div>
+              <div><dt>{% trans "How can the customer buy it?" %}</dt><dd>{{ sale_mode_label }}{% if form.cleaned_data.pack_uses %} · {{ form.cleaned_data.pack_uses }} {% trans "uses" %}{% elif frequency_label %} · {{ frequency_label }} · {{ form.cleaned_data.weekly_allowance }} {% trans "uses per week" %}{% endif %}</dd></div>
+              {% if form.cleaned_data.pack_validity %}<div><dt>{% trans "Pack validity in days" %}</dt><dd>{{ form.cleaned_data.pack_validity }}</dd></div>{% endif %}
+              <div><dt>{% trans "VAT rate" %}</dt><dd>{{ vat_label }} · {% trans "VAT included" %}</dd></div>
+            </dl>
+          </section>
+          <div class="management-extra-actions">
+            <form method="post">
+              {% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
+              <button type="submit" name="action" value="edit" class="ui-btn ui-btn-secondary">{% trans "Back to editing" %}</button>
+            </form>
+            <form method="post">
+              {% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
+              <button type="submit" name="action" value="save" class="ui-btn ui-btn-primary">{% trans "Create service" %}</button>
+            </form>
+          </div>
+        </div>
+        <aside class="ui-card management-extra-help">
+          <h2 class="management-extra-title">{% trans "Impact on the website" %}</h2>
+          <p class="ui-help">{% if form.cleaned_data.public == 'public' %}{% trans "The service and first price will appear on the public website." %}{% else %}{% trans "The service stays in management until you publish a price." %}{% endif %}</p>
+          <h3 class="management-extra-title mt-5">{% trans "Billing" %}</h3>
+          <p class="ui-help">{% trans "The first price will be queued for TOConline synchronization. Creating it does not charge a customer or issue an invoice." %}</p>
+        </aside>
+      {% else %}
+        <form method="post" class="management-extra-sections" data-guided-service>
+          {% csrf_token %}{{ form.workflow }}
+          {% include "ui/form_errors.html" with form=form title=_("The service could not be created") only %}
+          <section class="ui-card">
+            <h2 class="management-extra-title">{% trans "Service details" %}</h2>
+            <div class="management-extra-fields">
+              {% include "ui/form_field.html" with field=form.name_pt only %}
+              {% include "ui/form_field.html" with field=form.name_en only %}
+              {% include "ui/form_field.html" with field=form.level_name only %}
+              {% if form.capacity %}{% include "ui/form_field.html" with field=form.capacity only %}{% endif %}
+            </div>
+          </section>
+          <section class="ui-card">
+            <h2 class="management-extra-title">{% trans "First price" %}</h2>
+            <div class="management-extra-fields">
+              {% include "ui/form_field.html" with field=form.offer_name only %}
+              {% include "ui/form_field.html" with field=form.sale_mode only %}
+              {% include "ui/form_field.html" with field=form.price only %}
+              {% include "ui/form_field.html" with field=form.vat only %}
+              {% if form.scheduled %}
+                <div data-show-sale-mode="pack">{% include "ui/form_field.html" with field=form.pack_uses only %}</div>
+                <div data-show-sale-mode="pack">{% include "ui/form_field.html" with field=form.pack_validity only %}</div>
+                <div data-show-sale-mode="subscription">{% include "ui/form_field.html" with field=form.weekly_allowance only %}</div>
+                <div data-show-sale-mode="subscription">{% include "ui/form_field.html" with field=form.frequency only %}</div>
+              {% endif %}
+            </div>
+          </section>
+          {% if form.scheduled %}
+            <section class="ui-card">
+              <h2 class="management-extra-title">{% trans "Weekly schedule" %}</h2>
+              <p class="ui-help">{% trans "You can set a schedule now or create sessions later from the calendar." %}</p>
+              <div class="mt-3">{% include "ui/form_field.html" with field=form.add_schedule only %}</div>
+              <div class="mt-4" data-guided-schedule-details>
+                {% include "ui/form_field.html" with field=form.weekdays only %}
+                <div class="management-extra-fields">
+                  {% include "ui/form_field.html" with field=form.starts_on only %}
+                  {% include "ui/form_field.html" with field=form.ends_on only %}
+                  {% include "ui/form_field.html" with field=form.starts_at only %}
+                  {% include "ui/form_field.html" with field=form.ends_at only %}
+                  {% if form.trainer %}{% include "ui/form_field.html" with field=form.trainer only %}{% endif %}
+                </div>
+                {% include "backoffice/partials/schedule_confirmation.html" with form=form only %}
+              </div>
+            </section>
+          {% endif %}
+          <section class="ui-card">
+            <h2 class="management-extra-title">{% trans "Service visibility" %}</h2>
+            <div class="management-extra-fields">{% include "ui/form_field.html" with field=form.public only %}</div>
+          </section>
+          <div class="management-extra-actions">
+            <a class="ui-btn ui-btn-secondary" href="{{ catalog_url }}">{% trans "Cancel" %}</a>
+            <button type="submit" name="action" value="review" class="ui-btn ui-btn-primary">{% trans "Review service" %}{% include "icons/chevron_right.html" with class="size-4" %}</button>
+          </div>
+        </form>
+        <aside class="ui-card management-extra-help">
+          <h2 class="management-extra-title">{{ workflow.0 }}</h2>
+          <p class="ui-help">{{ workflow.1 }}</p>
+          <p class="ui-help mt-3">{% trans "After creating this service, you can add more prices, plans and variants." %}</p>
+          <a class="ui-link mt-3 inline-block" href="{% url 'backoffice:catalog_service_create' %}">{% trans "Change the booking type" %}</a>
+        </aside>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script defer src="{% static 'js/backoffice/catalog_service_create.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,1 @@
+<time datetime="{{ week.first_date|date:'Y-m-d' }}">{{ week.first_date|date:"j b" }}</time>{% if week.first_date != week.last_date %} – <time datetime="{{ week.last_date|date:'Y-m-d' }}">{{ week.last_date|date:"j b" }}</time>{% endif %}

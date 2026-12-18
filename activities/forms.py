@@ -1,20 +1,16 @@
 from django import forms
-from django.db.models import IntegerField, Q, Sum, Value
-from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from activities.models import (
-    EntitlementStatus,
-    OfferingMode,
-    ServiceEntitlement,
-)
+from activities.models import OfferingMode, ServiceEntitlement
 from catalog.models import CatalogWorkflow
 from hotel.models import ServiceSchedulePreference
 from pets.models import Pet
 
 
 class PurchaseServiceForm(forms.Form):
+    checkout_review = forms.CharField(required=False, max_length=4000, widget=forms.HiddenInput)
+    terms_accepted = forms.BooleanField(required=False)
     pet = forms.ModelChoiceField(
         queryset=Pet.objects.none(),
         label=_("Dog"),
@@ -127,63 +123,32 @@ class ReserveSessionForm(forms.Form):
     notes = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 3}),
-        label=_("Notes for the team"),
+        label=_("Notes for the team (optional)"),
     )
 
-    def __init__(self, *args, customer, session, **kwargs):
+    def __init__(self, *args, booking_options, submission_queryset, selected_entitlement, **kwargs):
         super().__init__(*args, **kwargs)
-        queryset = (
-            ServiceEntitlement.objects.filter(
-                customer=customer,
-                catalog_type_reference=session.catalog_type_id,
-                access_blocked_at__isnull=True,
-            )
-            .filter(
-                Q(current_period_start__isnull=True)
-                | Q(current_period_start__lte=session.starts_at),
-                Q(current_period_end__isnull=True) | Q(current_period_end__gt=session.starts_at),
-            )
-            .filter(
-                Q(
-                    status__in=(
-                        EntitlementStatus.ACTIVE,
-                        EntitlementStatus.CANCEL_AT_PERIOD_END,
-                    ),
-                    current_period_end__isnull=True,
-                )
-                | Q(
-                    status__in=(
-                        EntitlementStatus.ACTIVE,
-                        EntitlementStatus.CANCEL_AT_PERIOD_END,
-                        EntitlementStatus.PAST_DUE,
-                    ),
-                    current_period_end__gt=timezone.now(),
-                )
-            )
-        )
-        queryset = queryset.annotate(
-            available_credits=Coalesce(
-                Sum("credit_entries__delta"),
-                Value(0),
-                output_field=IntegerField(),
-            )
-        ).filter(
-            Q(offering_mode_snapshot=OfferingMode.SUBSCRIPTION)
-            | Q(
-                offering_mode_snapshot__in=(OfferingMode.ONE_OFF, OfferingMode.PACK),
-                available_credits__gt=0,
-            )
-        )
-        eligible_level_ids = session.eligible_levels.values_list("pk", flat=True)
-        if eligible_level_ids:
-            queryset = queryset.filter(catalog_level_reference__in=eligible_level_ids)
-        self.fields["entitlement"].queryset = queryset.select_related(
-            "pet",
-            "offering__catalog_offer__catalog_item",
-        )
+        field = self.fields["entitlement"]
+        # A replay or a stale submission still goes through the locked booking checks.
+        field.queryset = submission_queryset
+        if selected_entitlement:
+            field.widget = forms.HiddenInput()
+            self.initial["entitlement"] = selected_entitlement.pk
+        else:
+            field.choices = [("", field.empty_label)] + [
+                (entitlement.pk, str(entitlement)) for entitlement in booking_options
+            ]
 
 
 class FlexibleServiceRequestForm(forms.Form):
+    request_token = forms.CharField(
+        widget=forms.HiddenInput,
+        max_length=512,
+        error_messages={
+            "required": _("Open a new service request form and try again."),
+            "max_length": _("Open a new service request form and try again."),
+        },
+    )
     schedule_preference = forms.ChoiceField(
         choices=ServiceSchedulePreference.choices,
         label=_("When would you prefer the service?"),
@@ -209,8 +174,6 @@ class FlexibleServiceRequestForm(forms.Form):
         preference = cleaned_data.get("schedule_preference")
         preferred_date = cleaned_data.get("preferred_date")
         preferred_time = cleaned_data.get("preferred_time")
-        if preferred_date and preferred_date < timezone.localdate():
-            self.add_error("preferred_date", _("The preferred date cannot be in the past."))
         if preference == ServiceSchedulePreference.UNSCHEDULED:
             if preferred_date:
                 self.add_error("preferred_date", _("Leave the date empty for no preference."))

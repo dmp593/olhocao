@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from olhocao import managers
@@ -52,6 +53,11 @@ class LegalDocument(models.Model):
 
     objects = managers.Manager()
     objects_active = managers.Manager(deleted_at__isnull=True)
+
+    @classmethod
+    def currently_effective(cls):
+        current_date = timezone.localdate(timezone=timezone.get_default_timezone())
+        return cls.objects_active.filter(effective_date__lte=current_date)
 
     def __str__(self):
         if self.name:

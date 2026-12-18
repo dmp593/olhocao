@@ -34,15 +34,26 @@ def create_account(*, username="customer", staff=False):
 
 
 def create_pet(account, *, name="Rex"):
-    species, _ = PetSpecies.objects.get_or_create(name="Dog")
     return Pet.objects.create(
         owner=account,
-        species=species,
+        species=PetSpecies.get_dog_species(),
         breed="Mixed",
         gender="M",
         name=name,
         birthdate=date(2020, 1, 1),
     )
+
+
+def refund_capture_response(payment, *, capture_id=None, payment_id=None, refunds=()):
+    return {
+        "id": capture_id or payment.provider_capture_id,
+        "payment_id": payment_id or payment.provider_payment_id,
+        "transaction_key": payment.merchant_reference,
+        "value": str(payment.amount_eur),
+        "currency": payment.currency,
+        "status": "success",
+        "refunds": list(refunds),
+    }
 
 
 def create_catalog_item(

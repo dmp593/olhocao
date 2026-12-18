@@ -6,13 +6,28 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.db.models.functions import Round
+from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import CustomerProfile
 from discounts.models import DiscountSnapshotMixin
+from hotel.easypay_hosts import is_easypay_checkout_url
 from olhocao.models import ImmutableFinancialRecord, unique_when
+from olhocao.payment_language import PAYMENT_LANGUAGES
 from pets.models import Pet
+
+
+class TocOnlineOAuthBinding(models.Model):
+    """Associate one SDK token with a trusted OAuth configuration."""
+
+    fingerprint = models.CharField(max_length=64, primary_key=True, editable=False)
+    token = models.OneToOneField(
+        "toconline.TocOnlineToken",
+        on_delete=models.CASCADE,
+        related_name="olhocao_oauth_binding",
+    )
 
 
 class CatalogItemType(models.TextChoices):
@@ -27,6 +42,7 @@ class CatalogItemOrigin(models.TextChoices):
 
 class CatalogSyncStatus(models.TextChoices):
     PENDING = "pending", _("Waiting to publish")
+    UNCERTAIN = "uncertain", _("Publication awaiting confirmation")
     SYNCED = "synced", _("Synchronized")
     DIVERGED = "diverged", _("TOConline differs")
     FAILED = "failed", _("Synchronization failed")
@@ -125,6 +141,7 @@ class CatalogItem(models.Model):
     )
     sync_error = models.TextField(blank=True)
     remote_fingerprint = models.CharField(max_length=64, blank=True)
+    publication_started_at = models.DateTimeField(null=True, blank=True, editable=False)
     sync_attempted_at = models.DateTimeField(null=True, blank=True)
     synced_at = models.DateTimeField(null=True, blank=True)
     supersedes = models.ForeignKey(
@@ -223,6 +240,19 @@ class BookingEventType(models.TextChoices):
         "payment_after_service_start",
         _("Payment received after service start"),
     )
+    PAYMENT_RECEIVED_WITHOUT_CAPACITY = (
+        "payment_without_capacity",
+        _("Payment received without available accommodation"),
+    )
+    PAYMENT_RECEIVED_WITHOUT_PROMOTION = (
+        "payment_without_promotion",
+        _("Payment received after discount became unavailable"),
+    )
+    PROMOTION_HOLD_RELEASED = "promotion_hold_released", _("Promotion use released")
+    PROMOTION_REVALIDATION_FAILED = (
+        "promotion_revalidation_failed",
+        _("Booking cancelled because the discount changed"),
+    )
     PRICE_ADJUSTED = "price_adjusted", _("Price adjusted")
     COMPLIMENTARY_CONFIRMED = "complimentary_confirmed", _("Complimentary booking confirmed")
     REFUND_REQUESTED = "refund_requested", _("Refund requested")
@@ -244,6 +274,11 @@ class Booking(DiscountSnapshotMixin, models.Model):
         blank=True,
         on_delete=models.SET_NULL,
         related_name="created_bookings",
+    )
+    intent_token = models.UUIDField(unique=True, null=True, blank=True, editable=False)
+    billing_customer_snapshot = models.JSONField(default=dict, blank=True, editable=False)
+    refund_percentage_snapshot = models.DecimalField(
+        max_digits=19, decimal_places=18, null=True, blank=True, editable=False
     )
 
     status = models.CharField(
@@ -314,8 +349,18 @@ class Booking(DiscountSnapshotMixin, models.Model):
 
     @property
     def is_past(self):
-        now = timezone.localdate()
-        return any(stay.end_date < now for stay in self.stays.all())
+        end = self.latest_end_date
+        return end is not None and end <= timezone.localdate()
+
+    @property
+    def refund_percentage(self):
+        if self.refund_percentage_snapshot is not None:
+            return self.refund_percentage_snapshot
+        return Decimal(str(settings.HOTEL_REFUND_PERCENTAGE))
+
+    @property
+    def refund_percentage_display(self):
+        return (self.refund_percentage * 100).normalize()
 
     @property
     def is_active(self):
@@ -426,10 +471,10 @@ class BookingPriceAdjustment(ImmutableFinancialRecord):
                 name="booking_adjustment_new_within_gross",
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    discount_amount_eur=(
-                        models.F("gross_amount_eur") - models.F("new_total_amount_eur")
-                    )
+                condition=Exact(
+                    Round(models.F("discount_amount_eur") * 100),
+                    Round(models.F("gross_amount_eur") * 100)
+                    - Round(models.F("new_total_amount_eur") * 100),
                 ),
                 name="booking_adjustment_discount_matches_total",
             ),
@@ -467,11 +512,14 @@ class PaymentAttempt(ImmutableFinancialRecord):
     )
     merchant_reference = models.CharField(max_length=50, unique=True)
     provider_link_id = models.CharField(max_length=100, blank=True, db_index=True)
+    link_creation_started_at = models.DateTimeField(null=True, blank=True)
+    last_reconciled_at = models.DateTimeField(null=True, blank=True)
     provider_payment_id = models.CharField(max_length=100, blank=True)
     provider_capture_id = models.CharField(max_length=100, blank=True)
     provider_transaction_id = models.CharField(max_length=100, blank=True)
     provider_refund_id = models.CharField(max_length=100, blank=True)
     refund_reference = models.CharField(max_length=50, blank=True, db_index=True)
+    refund_submission_started_at = models.DateTimeField(null=True, blank=True)
     refund_amount_eur = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -482,6 +530,9 @@ class PaymentAttempt(ImmutableFinancialRecord):
     qr_code_url = models.URLField(max_length=500, blank=True)
     amount_eur = models.DecimalField(max_digits=12, decimal_places=2)
     currency = models.CharField(max_length=3, default="EUR")
+    payment_language = models.CharField(
+        max_length=2, choices=PAYMENT_LANGUAGES, blank=True, editable=False
+    )
     status = models.CharField(
         max_length=30,
         choices=PaymentStatus.choices,
@@ -522,12 +573,69 @@ class PaymentAttempt(ImmutableFinancialRecord):
     def can_be_paid(self):
         return (
             self.status == PaymentStatus.PENDING
-            and bool(self.payment_url)
+            and is_easypay_checkout_url(self.payment_url)
+            and not self.provider_payment_id
+            and not self.provider_capture_id
+            and not self.paid_at
+            and self.booking.status == BookingStatus.PENDING
             and (self.expires_at is None or self.expires_at > timezone.now())
+        )
+
+    @property
+    def awaiting_provider_confirmation(self):
+        from hotel.services.payment_lifecycle import PROVIDER_CHECKOUT_CLOSED
+
+        if self.booking.status != BookingStatus.PENDING or self.status not in (
+            PaymentStatus.PENDING,
+            PaymentStatus.FAILED,
+            PaymentStatus.EXPIRED,
+            PaymentStatus.CANCELLED,
+        ):
+            return False
+        expired_link = (
+            (self.provider_link_id or self.payment_url)
+            and self.expires_at
+            and self.expires_at <= timezone.now()
+        )
+        unverified_link = (
+            self.provider_link_id or self.payment_url
+        ) and not is_easypay_checkout_url(self.payment_url)
+        unresolved = (
+            self.provider_payment_id
+            or self.link_creation_started_at
+            or expired_link
+            or unverified_link
+        )
+        return (
+            bool(unresolved)
+            and not self.events.filter(event_type=PROVIDER_CHECKOUT_CLOSED).exists()
         )
 
     def __str__(self):
         return f"{self.provider} {self.merchant_reference}"
+
+
+class BookingPaymentCompletion(models.Model):
+    """Durable follow-up for a verified hotel payment capture."""
+
+    payment_attempt = models.OneToOneField(
+        PaymentAttempt,
+        on_delete=models.PROTECT,
+        primary_key=True,
+        related_name="completion_work",
+    )
+    outcome = models.CharField(max_length=40)
+    claimed_until = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=("completed_at", "claimed_until", "updated_at"),
+                name="hotel_payment_completion_due",
+            )
+        ]
 
 
 class PaymentEvent(ImmutableFinancialRecord):
@@ -547,6 +655,62 @@ class PaymentEvent(ImmutableFinancialRecord):
 
     class Meta:
         ordering = ("-received_at", "-id")
+
+
+class CreditNoteSubmission(ImmutableFinancialRecord):
+    reference = models.CharField(max_length=100, primary_key=True)
+    original_document_id = models.CharField(max_length=100)
+    amount_eur = models.DecimalField(max_digits=12, decimal_places=2)
+    booking = models.ForeignKey(
+        Booking,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="credit_note_submissions",
+    )
+    line_credits_cents = models.JSONField(default=dict, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+
+class EasypayWebhookFailure(models.TextChoices):
+    UNAVAILABLE = "unavailable", _("Payment service unavailable")
+    VERIFICATION = "verification", _("Payment verification failed")
+    PROCESSING = "processing", _("Could not process notification")
+    INTERRUPTED = "interrupted", _("Processing was interrupted")
+
+
+class EasypayWebhook(ImmutableFinancialRecord):
+    """The minimum authenticated Generic notification needed for verification."""
+
+    fingerprint = models.CharField(max_length=64, unique=True)
+    provider_id = models.CharField(max_length=100)
+    reference = models.CharField(max_length=100)
+    event_type = models.CharField(max_length=30)
+    provider_status = models.CharField(max_length=10)
+    provider_date = models.CharField(max_length=35)
+    transaction_id = models.CharField(max_length=100, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    process_after = models.DateTimeField(null=True, db_index=True)
+    lease_until = models.DateTimeField(null=True)
+    attempts = models.PositiveIntegerField(default=0)
+    processed_at = models.DateTimeField(null=True)
+    last_failure = models.CharField(max_length=20, choices=EasypayWebhookFailure, blank=True)
+    last_failure_at = models.DateTimeField(null=True)
+
+
+class FiscalSubmissionRejection(ImmutableFinancialRecord):
+    """Evidence of a fiscal validation rejection and its one-use manual review."""
+
+    reference = models.CharField(max_length=100, db_index=True)
+    document_type = models.CharField(max_length=2)
+    rejected_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True
+    )
+    review_reason = models.CharField(max_length=500, blank=True)
+    reviewed_at = models.DateTimeField(null=True)
+    retry_started_at = models.DateTimeField(null=True)
+    resolved_at = models.DateTimeField(null=True)
 
 
 class BookingRefundStatus(models.TextChoices):
@@ -579,6 +743,7 @@ class BookingRefund(ImmutableFinancialRecord):
     reason = models.CharField(max_length=500)
     refund_reference = models.CharField(max_length=100, unique=True)
     provider_refund_id = models.CharField(max_length=100, blank=True, db_index=True)
+    submission_started_at = models.DateTimeField(null=True, blank=True)
     provider_error = models.TextField(blank=True)
     toconline_amend_document_id = models.CharField(max_length=100, blank=True)
     document_error = models.TextField(blank=True)
@@ -600,6 +765,21 @@ class BookingRefund(ImmutableFinancialRecord):
                 name="booking_refund_amount_is_positive",
             ),
         )
+
+
+class BookingRefundRetry(ImmutableFinancialRecord):
+    """One staff-approved replacement of a provider refund within the same ledger movement."""
+
+    refund = models.ForeignKey(BookingRefund, on_delete=models.PROTECT, related_name="retries")
+    reference = models.CharField(max_length=100, unique=True)
+    provider_refund_id = models.CharField(max_length=100, blank=True)
+    status = models.CharField(
+        max_length=20, choices=BookingRefundStatus.choices, default=BookingRefundStatus.PENDING
+    )
+    reviewed_provider_refund_id = models.CharField(max_length=100)
+    reason = models.CharField(max_length=500)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    requested_at = models.DateTimeField(auto_now_add=True)
 
 
 class BookingStay(models.Model):
@@ -660,6 +840,16 @@ class BookingStay(models.Model):
     end_date = models.DateField()
 
     notes = models.TextField(blank=True)
+
+    @property
+    def has_care_details(self):
+        return bool(
+            self.pet.is_medicated
+            or self.pet.is_allergic
+            or self.pet.has_notes
+            or self.notes.strip()
+            or self.booking.notes.strip()
+        )
 
     @property
     def stay_name(self):

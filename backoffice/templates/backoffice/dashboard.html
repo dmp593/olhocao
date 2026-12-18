@@ -1,107 +1,94 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Operations dashboard" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Hotel management" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-{% trans "Operations" as kicker %}
-{% trans "Hotel management" as page_title %}
-{% trans "Today's priorities and a complete, searchable view of every stay." as page_subtitle %}
-{% trans "Invite customer" as action_label %}
-{% url 'backoffice:user_create' as action_url %}
-{% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle action_label=action_label action_url=action_url only %}
-
-<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-  {% trans "Check-ins today" as label %}{% include "ui/stat_card.html" with label=label value=stats.checkins_count only %}
-  {% trans "Check-outs today" as label %}{% include "ui/stat_card.html" with label=label value=stats.checkouts_count only %}
-  {% trans "Dogs staying now" as label %}{% include "ui/stat_card.html" with label=label value=stats.active_count only %}
-  {% trans "Medication priority" as label %}{% include "ui/stat_card.html" with label=label value=stats.medication_count only %}
-</div>
-
-{% if payment_attention_count or document_attention_count %}
-<div class="ui-alert ui-alert-warning mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-  <p class="font-bold">{% trans "Financial attention required" %}</p>
-  <p>
-    {% blocktrans with payments=payment_attention_count documents=document_attention_count %}{{ payments }} payment issue(s) and {{ documents }} TOConline document issue(s).{% endblocktrans %}
-  </p>
-</div>
-{% endif %}
-
-{% if integration_attention_count %}
-<div class="ui-alert ui-alert-warning mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-  <div><p class="font-bold">{% trans "Integration reconciliation required" %}</p><p>{% blocktranslate count counter=integration_attention_count %}{{ counter }} TOConline projection or document needs attention.{% plural %}{{ counter }} TOConline projections or documents need attention.{% endblocktranslate %}</p></div>
-  <a href="{% url 'backoffice:catalog' %}" class="ui-btn ui-btn-secondary">{% trans "Review catalog" %}</a>
-</div>
-{% endif %}
-
-<section class="ui-card mb-6" aria-labelledby="stay-filters-title">
-  <div class="mb-4 flex items-center justify-between gap-3">
-    <h2 id="stay-filters-title" class="text-xl font-bold text-primary-950">{% trans "Find stays" %}</h2>
-    <a href="{% url 'backoffice:dashboard' %}" class="text-sm font-bold text-primary-600 hover:text-primary-950 hover:underline">{% trans "Clear filters" %}</a>
-  </div>
-  <form method="get">
-    <div class="ui-filter-grid">
-      {% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
-    </div>
-    <div class="mt-5 flex justify-end">
-      <button type="submit" class="ui-btn ui-btn-primary">{% trans "Apply filters" %}</button>
-    </div>
-  </form>
-</section>
-
-<section aria-labelledby="stay-results-title">
-  <div class="mb-4 flex items-end justify-between gap-4">
+<div class="hotel-operations customer-payment-flow">
+  {% url "backoffice:dashboard" as hotel_url %}
+  <header class="management-page-heading hotel-ops-heading">
     <div>
-      <h2 id="stay-results-title" class="text-2xl font-bold text-primary-950">{% trans "Stays" %}</h2>
-      <p class="text-sm text-primary-600">{% blocktrans count counter=paginator.count %}{{ counter }} result{% plural %}{{ counter }} results{% endblocktrans %}</p>
+      <h1 class="ui-title">{% trans "Hotel management" %}</h1>
+      {% if movement_groups %}<p class="mt-1 flex flex-wrap gap-x-2 text-sm text-primary-600"><time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"D, j b"|capfirst }}</time><span aria-hidden="true">·</span><span>{% trans "Confirmed bookings" %}</span></p>{% endif %}
     </div>
-  </div>
+    {% if hotel_view == "all" %}<a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:user_create' %}">{% trans "Invite customer" %}</a>{% endif %}
+  </header>
 
-  {% if stays %}
-  <div class="ui-table-wrap">
-    <table class="ui-table">
-      <thead>
-        <tr>
-          <th>{% trans "Stay" %}</th>
-          <th>{% trans "Customer and dog" %}</th>
-          <th>{% trans "Dates" %}</th>
-          <th>{% trans "Care" %}</th>
-          <th>{% trans "Status" %}</th>
-          <th><span class="sr-only">{% trans "Actions" %}</span></th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-primary-100">
-        {% for stay in stays %}
-        <tr class="hover:bg-primary-50">
-          <td>
-            <a href="{% url 'hotel:booking_detail' stay.booking_id %}" class="font-bold text-accent-800 hover:underline">#{{ stay.booking_id }} · {{ stay.stay_name }}</a>
-            {% if stay.services.all %}<p class="mt-1 text-xs text-primary-500">{% blocktrans count counter=stay.services.all|length %}{{ counter }} extra{% plural %}{{ counter }} extras{% endblocktrans %}</p>{% endif %}
-          </td>
-          <td>
-            <a href="{% url 'backoffice:user_detail' stay.booking.customer.user_id %}" class="font-bold hover:underline">{{ stay.booking.customer.user.get_full_name|default:stay.booking.customer.user.username }}</a>
-            <p class="text-primary-600">{{ stay.pet.name }}</p>
-          </td>
-          <td class="whitespace-nowrap">{{ stay.start_date|date:"d M Y" }}<br><span class="text-primary-500">{{ stay.end_date|date:"d M Y" }}</span></td>
-          <td>
-            <div class="flex flex-wrap gap-1.5">
-              {% if stay.pet.is_medicated %}<span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}
-              {% if stay.pet.is_allergic %}<span class="ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}
-              {% if stay.pet.has_notes %}<span class="ui-badge ui-badge-info">{% trans "Notes" %}</span>{% endif %}
-              {% if not stay.pet.is_medicated and not stay.pet.is_allergic and not stay.pet.has_notes %}<span class="text-primary-400">—</span>{% endif %}
-            </div>
-          </td>
-          <td>{% include "hotel/partials/booking_status.html" with booking=stay.booking only %}</td>
-          <td class="text-right"><a href="{% url 'hotel:booking_detail' stay.booking_id %}" class="ui-btn ui-btn-secondary">{% trans "Manage" %}</a></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
-  {% else %}
-    {% trans "No stays match these filters" as empty_title %}
-    {% trans "Try a broader date range or clear one of the status filters." as empty_description %}
-    {% include "ui/empty_state.html" with title=empty_title description=empty_description only %}
+  <nav class="mb-4 flex flex-wrap gap-2 hotel-ops-nav" aria-label="{% trans 'Hotel views' %}">
+    <a class="ui-btn {% if movement_groups %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{{ hotel_url }}"{% if hotel_view == "today" %} aria-current="page"{% endif %}>{% trans "Today" %}</a>
+    <a class="ui-btn {% if hotel_view == 'upcoming' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{{ hotel_url }}?view=upcoming"{% if hotel_view == "upcoming" %} aria-current="page"{% endif %}>{% trans "Next 7 days" %}</a>
+    <a class="ui-btn {% if hotel_view == 'all' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{{ hotel_url }}?view=all"{% if hotel_view == "all" %} aria-current="page"{% endif %}><span class="hotel-ops-tab-wide">{% trans "All bookings" %}</span><span class="hotel-ops-tab-short" aria-hidden="true">{% trans "All stays" %}</span></a>
+  </nav>
+
+  {% if movement_groups %}
+    <nav class="hotel-ops-summary mb-4" aria-label="{% trans "Today's movements and care" %}">
+      {% for group in movement_groups %}
+        <a class="hotel-ops-counter ui-record-link" href="{{ group.url }}#hotel-results"{% if hotel_view == group.key %} aria-current="page"{% endif %}>
+          <span>{{ group.title }}</span>
+          <strong>{{ group.count }}</strong>
+        </a>
+      {% endfor %}
+    </nav>
   {% endif %}
-</section>
+
+  {% if hotel_view != "all" %}
+    <form method="get" action="{{ hotel_url }}#stay-results-title" class="management-stay-search mb-3">
+      <input type="hidden" name="view" value="all">
+      {% load custom_filters %}
+      <div>
+        <label class="sr-only" for="{{ filter_form.q.id_for_label }}">{{ filter_form.q.label }}</label>
+        {{ filter_form.q|add_class:"ui-field" }}
+      </div>
+      <button type="submit" class="ui-btn ui-btn-secondary">{% trans "Search" %}</button>
+    </form>
+  {% endif %}
+
+  {% include "backoffice/partials/hotel_operation_attention.html" %}
+
+  {% if hotel_view == "all" %}
+    {% include "backoffice/partials/hotel_stay_results.html" %}
+  {% elif hotel_view == "today" %}
+    <div class="hotel-ops-preview" id="hotel-results">
+      {% for group in movement_groups %}
+        {% if group.key != "care" %}
+          <section aria-labelledby="hotel-{{ group.key }}-title">
+            <h2 class="font-serif text-xl font-bold text-primary-950" id="hotel-{{ group.key }}-title">{{ group.title }}</h2>
+            {% if group.preview %}
+              <ul class="mt-3 space-y-3" role="list">
+                {% for stay in group.preview %}
+                  {% include "backoffice/partials/hotel_movement_card.html" with stay=stay today=today origin=request.get_full_path only %}
+                {% endfor %}
+              </ul>
+              {% if group.count > group.preview|length %}
+                <a class="ui-back-link mt-2 min-h-11" href="{{ group.url }}#hotel-results" aria-describedby="hotel-{{ group.key }}-title">{% trans "View all" %}</a>
+              {% endif %}
+            {% else %}
+              <p class="ui-card mt-3 text-sm text-primary-600">{{ group.empty }}</p>
+            {% endif %}
+          </section>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <section id="hotel-results" aria-labelledby="hotel-results-title">
+      <h2 class="font-serif text-2xl font-bold text-primary-950" id="hotel-results-title">
+        {% if selected_movement_group %}{{ selected_movement_group.title }}{% else %}{% trans "Upcoming arrivals and departures" %}{% endif %}
+      </h2>
+      {% if hotel_view == "upcoming" %}
+        <p class="mt-1 text-sm text-primary-600">{% blocktranslate with day=upcoming_last_day|date:"DATE_FORMAT" %}Expected movements through {{ day }}{% endblocktranslate %}</p>
+      {% endif %}
+      {% if stays %}
+        <ul class="hotel-ops-results mt-4" role="list">
+          {% for stay in stays %}
+            {% include "backoffice/partials/hotel_movement_card.html" with stay=stay view=hotel_view today=today origin=request.get_full_path only %}
+          {% endfor %}
+        </ul>
+        {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+      {% else %}
+        <p class="ui-card mt-4 text-primary-600">{% if selected_movement_group %}{{ selected_movement_group.empty }}{% else %}{% trans "No arrivals or departures expected in the next 7 days." %}{% endif %}</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+</div>
 {% endblock %}

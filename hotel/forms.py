@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django import forms
 from django.core.validators import MinLengthValidator
@@ -7,16 +8,44 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 
-class BookingStayForm(forms.Form):
-    offer_id = forms.CharField(required=True)
-    pet_ids = forms.MultipleChoiceField(required=True, widget=forms.CheckboxSelectMultiple)
-    start_date = forms.DateField(required=True)
-    end_date = forms.DateField(required=True)
+def parse_offer_id(value):
+    """Accept only positive IDs representable by the database primary key."""
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isdecimal()
+        or len(value) > 19
+    ):
+        return None
+    result = int(value)
+    return result if 0 < result <= 9223372036854775807 else None
 
-    def __init__(self, *args, pets=None, **kwargs):
+
+class BookingStayForm(forms.Form):
+    intent_token = forms.UUIDField(required=False, widget=forms.HiddenInput, initial=uuid4)
+    offer_id = forms.CharField(required=True, label=_("Accommodation"))
+    pet_ids = forms.MultipleChoiceField(
+        required=True, widget=forms.CheckboxSelectMultiple, label=_("Dogs")
+    )
+    start_date = forms.DateField(required=True, label=_("Check-in Date"))
+    end_date = forms.DateField(required=True, label=_("Check-out Date"))
+
+    def __init__(self, *args, pets=None, stays=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.stays = stays
         if pets:
             self.fields["pet_ids"].choices = [(pet.id, pet.name) for pet in pets]
+
+    def clean_offer_id(self):
+        offer_id = parse_offer_id(self.cleaned_data["offer_id"])
+        self.selected_stay = (
+            self.stays.filter(pk=offer_id).first() if self.stays is not None and offer_id else None
+        )
+        if self.selected_stay is None:
+            raise forms.ValidationError(
+                _("This accommodation is no longer available. Please choose another.")
+            )
+        return str(offer_id)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -35,6 +64,8 @@ class BookingStayForm(forms.Form):
 
 class PetServiceForm(forms.Form):
     """Collect optional add-ons and scheduling preferences per dog."""
+
+    intent_token = forms.UUIDField(required=False, widget=forms.HiddenInput)
 
     def __init__(
         self,
@@ -201,6 +232,11 @@ class PetServiceForm(forms.Form):
 
 
 class BookingPaymentForm(forms.Form):
+    intent_token = forms.UUIDField(required=False, widget=forms.HiddenInput)
+    draft_revision = forms.RegexField(r"\A[0-9a-f]{64}\Z", required=False, widget=forms.HiddenInput)
+    review_revision = forms.RegexField(
+        r"\A[0-9a-f]{64}\Z", required=False, widget=forms.HiddenInput
+    )
     promotion_code = forms.CharField(required=False, widget=forms.HiddenInput)
     terms_accepted = forms.BooleanField(
         required=True,
@@ -216,8 +252,8 @@ class BookingPaymentForm(forms.Form):
 
 
 class BookingModifyForm(forms.Form):
+    edit_revision = forms.CharField(max_length=64, widget=forms.HiddenInput)
     start_date = forms.DateField(
-        required=False,
         widget=forms.DateInput(
             attrs={
                 "type": "date",
@@ -259,8 +295,6 @@ class BookingModifyForm(forms.Form):
             self.fields["start_date"].disabled = True
 
     def clean(self):
-        from datetime import timedelta
-
         cleaned_data = super().clean()
         start = cleaned_data.get("start_date")
 
@@ -285,10 +319,15 @@ class BookingModifyForm(forms.Form):
                 )
             )
 
-        if self.duration is not None and start:
-            if start < today:
+        if start is not None:
+            if self.duration is None:
+                raise forms.ValidationError(_("This booking has no accommodation to move."))
+            if start < today and start != self.original_start:
                 raise forms.ValidationError(_("Start date cannot be in the past."))
-            cleaned_data["end_date"] = start + timedelta(days=self.duration)
+            try:
+                cleaned_data["end_date"] = start + timedelta(days=self.duration)
+            except OverflowError:
+                self.add_error("start_date", _("The new dates are outside the supported range."))
         return cleaned_data
 
 
@@ -330,6 +369,7 @@ class BookingPriceAdjustmentForm(forms.Form):
 
 
 class BookingRefundForm(forms.Form):
+    request_token = forms.UUIDField(widget=forms.HiddenInput, initial=uuid4)
     amount_eur = forms.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -349,3 +389,14 @@ class BookingRefundForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["amount_eur"].max_value = refundable_amount
         self.fields["amount_eur"].initial = refundable_amount
+
+
+class BookingRefundRetryForm(forms.Form):
+    review_token = forms.CharField(widget=forms.HiddenInput, max_length=2048)
+    reason = forms.CharField(
+        max_length=500,
+        validators=[MinLengthValidator(5)],
+        label=_("Reason for retrying the refund"),
+        help_text=_("Required and stored in the staff-only financial audit history."),
+        widget=forms.Textarea(attrs={"class": "ui-field", "rows": 3}),
+    )

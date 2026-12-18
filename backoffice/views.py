@@ -1,22 +1,49 @@
 import json
 import logging
-from datetime import timedelta
+import re
+from collections import Counter, defaultdict
+from copy import copy
+from datetime import date, timedelta
 from decimal import Decimal
-from urllib.parse import urlencode
+from hmac import compare_digest
+from urllib.parse import urlencode, urlsplit
+from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import SetPasswordForm
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponseRedirect, JsonResponse
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    IntegerField,
+    Max,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    Sum,
+    Value,
+    When,
+    Window,
+    prefetch_related_objects,
+)
+from django.db.models.functions import Coalesce, Concat
+from django.forms.models import construct_instance
+from django.http import Http404, HttpResponseRedirect, JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import get_language
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import (
@@ -30,14 +57,16 @@ from django.views.generic import (
 from django.views.generic.edit import FormView
 
 from accounts.forms import UserChangeForm
-from accounts.models import CustomerProfile, CustomerSyncStatus
+from accounts.models import CustomerSyncStatus
 from accounts.services.invitations import send_customer_invitation
+from activities.customer_documents import customer_documents
 from activities.models import (
     CONSUMED_WEEKLY_USAGE_STATUSES,
     RESERVED_PLACE_STATUSES,
     ActivityReservation,
     ActivitySession,
     ActivitySessionEvent,
+    EntitlementRefund,
     EntitlementStatus,
     OfferingMode,
     OperationalClosure,
@@ -46,29 +75,42 @@ from activities.models import (
     ServiceEntitlement,
     ServiceFulfilment,
     ServiceFulfilmentStatus,
+    ServiceOffering,
     SessionSeries,
     SubscriptionCycle,
     SubscriptionCycleStatus,
     Trainer,
     WeeklyUsageAdjustment,
 )
-from activities.services.calendar import materialize_session_series
+from activities.services.calendar import materialize_session_series, weekly_schedule_size
 from activities.services.fulfilments import (
     ServiceFulfilmentError,
     cancel_fulfilment,
     complete_fulfilment,
     schedule_fulfilment,
 )
-from activities.services.refunds import request_entitlement_refund
+from activities.services.invoicing import activity_cycle_credit_reference, activity_refund_reference
+from activities.services.refunds import (
+    future_refund_reservations,
+    reconcile_entitlement_refund,
+    refund_submission_version,
+    refundable_entitlement_balance,
+    request_entitlement_refund,
+    retry_entitlement_refund_request,
+)
+from activities.services.reservation_schedule import subscription_week_start
 from activities.services.reservations import (
     ActivityReservationError,
     cancel_activity_session,
     cancel_reservation,
-    notify_activity_session_rescheduled,
+    reservation_access_warning,
+    reservation_attendance_prefetches,
     set_reservation_attendance,
 )
+from activities.services.session_notifications import queue_session_notices
 from activities.services.subscriptions import (
     cancel_subscription_at_period_end,
+    future_termination_reservations,
     request_subscription_cycle_refund,
     retry_subscription_documents,
     schedule_subscription_resume,
@@ -78,44 +120,63 @@ from activities.services.subscriptions import (
     synchronize_subscription,
     terminate_subscription,
 )
-from catalog.models import AddOnAvailability, CatalogLevel, CatalogOffer, CatalogType
+from catalog.models import (
+    EXTRA_CATALOG_SLUG,
+    AddOnAvailability,
+    CatalogLevel,
+    CatalogOffer,
+    CatalogType,
+    CatalogWorkflow,
+)
+from catalog.online_prices import online_activity_prices
 from catalog.services.add_ons import (
     InvalidOptionalServiceConfiguration,
+    OptionalServiceSelectionChanged,
     optional_service_offers,
     replace_optional_services,
+    reservable_targets,
 )
 from catalog.services.ordering import InvalidCatalogLevelOrder, reorder_catalog_levels
-from frontoffice.models import ContactRequest, SiteSettings
+from frontoffice.models import ContactRequest, HomeSlideKind, SiteSettings
 from hotel import models as hotel_models
-from hotel.models import BookingStay, CatalogItem, CatalogSyncStatus
+from hotel.models import CatalogItem, CatalogSyncStatus
 from hotel.services.catalog import (
     CatalogSyncError,
     TocOnlineCatalogSynchronizer,
     catalog_version_history,
 )
+from hotel.services.invoicing import mark_credit_notes_awaiting_verification
 from hotel.services.payments import PaymentGatewayError
+from hotel.templatetags.hotel_photos import HOTEL_PHOTOS
+from olhocao.management_navigation import is_profile_return, operation_return_label
 from olhocao.mixins import LoginRequiredMixin, StaffRequiredMixin, UserPassesTestMixin
+from olhocao.views import private_image_response
 from pets.models import Pet
 
 from .calendar_forms import (
+    CalendarFilterForm,
     OperationalClosureForm,
     SessionSeriesForm,
     TrainerForm,
     WeeklyUsageAdjustmentForm,
 )
+from .catalog_extras import OUTDATED_SELECTION, extras_url, read_selection, signed_selection
 from .catalog_forms import (
     CatalogLevelForm,
-    CatalogOfferForm,
     CatalogTypeForm,
+    ManagedCatalogOfferForm,
     OptionalServiceConfigurationForm,
     resolve_optional_service_target,
 )
+from .catalog_imports import usable_imports
+from .catalog_service_create import WORKFLOW_LABELS
 from .forms import (
     ActivityReservationCancellationForm,
     ActivityReservationFilterForm,
     ActivitySessionCancellationForm,
     ActivitySessionForm,
     BookingStayFilterForm,
+    ContactRequestFilterForm,
     CustomerInvitationForm,
     CustomerListFilterForm,
     EntitlementAccessForm,
@@ -129,11 +190,31 @@ from .forms import (
     create_lineitem_formset,
     create_section_formset,
 )
+from .legal_readiness import legal_publications
 from .models import LegalDocument, LegalDocumentSection
-from .services.bookings import filtered_booking_stays, operational_stays
-from .site_content import CONTENT_COLLECTIONS, SITE_SETTINGS_FIELDSETS, get_content_collection
+from .payments import hotel_document_errors_without_movement, movement_queryset
+from .services.bookings import (
+    filtered_booking_stays,
+    hotel_movement_groups,
+    upcoming_hotel_movements,
+)
+from .site_content import (
+    SETTINGS_BY_SLUG,
+    SITE_SETTINGS_FIELDSETS,
+    get_content_collection,
+    public_site_areas,
+)
+from .slide_ordering import lock_slide_edits, order_revision, save_slide_form
 
 logger = logging.getLogger(__name__)
+CATALOG_SYNC_ATTENTION_STATUSES = (
+    CatalogSyncStatus.FAILED,
+    CatalogSyncStatus.DIVERGED,
+    CatalogSyncStatus.UNCERTAIN,
+)
+CUSTOMER_SYNC_FAILURE = Q(
+    is_staff=False, customer_profile__toconline_sync_status=CustomerSyncStatus.FAILED
+)
 
 
 class SiteContentIndexView(StaffRequiredMixin, TemplateView):
@@ -141,14 +222,8 @@ class SiteContentIndexView(StaffRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["content_collections"] = [
-            {
-                "definition": collection,
-                "published_count": collection.model.objects.filter(is_active=True).count(),
-                "total_count": collection.model.objects.count(),
-            }
-            for collection in CONTENT_COLLECTIONS
-        ]
+        context["site_areas"] = list(public_site_areas())
+        context["legal_publications"] = legal_publications()
         return context
 
 
@@ -158,30 +233,45 @@ class SiteSettingsUpdateView(StaffRequiredMixin, UpdateView):
     template_name = "backoffice/site_settings_form.html"
 
     def get_object(self, queryset=None):
+        slug = self.kwargs.get("section")
+        self.section = SETTINGS_BY_SLUG.get(slug)
+        if slug and self.section is None:
+            raise Http404
         settings = SiteSettings.current()
         if settings is None:
             raise Http404("Website settings have not been initialized.")
         return settings
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        if self.section:
+            kwargs["section_fields"] = self.section.fields
+        return kwargs
+
     def form_valid(self, form):
-        form.instance.updated_by = self.request.user
+        self.object = form.save(commit=False)
+        self.object.updated_by = self.request.user
+        self.object.save(update_fields=[*form.changed_data, "updated_by", "updated_at"])
         messages.success(self.request, _("Website settings updated."))
-        return super().form_valid(form)
+        return redirect(self.get_success_url())
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         form = context["form"]
+        context["site_section"] = self.section
         context["settings_fieldsets"] = [
             {
-                "title": title,
-                "description": description,
-                "fields": [form[field_name] for field_name in field_names],
+                "title": section.title,
+                "description": section.description,
+                "fields": [form[field_name] for field_name in section.fields],
             }
-            for title, description, field_names in SITE_SETTINGS_FIELDSETS
+            for section in ((self.section,) if self.section else SITE_SETTINGS_FIELDSETS)
         ]
         return context
 
     def get_success_url(self):
+        if self.section:
+            return reverse("backoffice:site_settings_section", args=(self.section.slug,))
         return reverse("backoffice:site_content")
 
 
@@ -208,12 +298,105 @@ class ContentCollectionListView(ContentCollectionMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["content_entries"] = self.collection.model.objects.order_by("order", "id")
+        entries = self.collection.model.objects.select_related("updated_by").order_by("order", "id")
+        if self.collection.slug == "slides":
+            groups = {kind: [] for kind in HomeSlideKind.values}
+            for entry in entries:
+                groups[entry.kind].append(entry)
+            context["slide_carousels"] = [
+                {
+                    "kind": kind,
+                    "label": label,
+                    "entries": groups[kind],
+                    "revision": order_revision(groups[kind]),
+                }
+                for kind, label in HomeSlideKind.choices
+            ]
+        else:
+            context["content_entries"] = entries
         return context
 
 
-class ContentEntryCreateView(ContentCollectionMixin, CreateView):
+class ContentEntryEditorMixin(ContentCollectionMixin):
     template_name = "backoffice/site_content_form.html"
+    initial_image_url = ""
+    fallback_image_url = ""
+    saved_visibility = None
+
+    def post(self, request, *args, **kwargs):
+        if self.collection.slug != "slides":
+            return super().post(request, *args, **kwargs)
+        with transaction.atomic():
+            lock_slide_edits()
+            return super().post(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form = context["form"]
+        language = "pt" if (get_language() or "").startswith("pt") else "en"
+        preview = None
+        if self.collection.preview_fields:
+            title, body = self.collection.preview_fields
+
+            def preview_value(name):
+                key = f"{name}_{language}"
+                field = form[key] if key in form.fields else form[name]
+                return field.value() or ""
+
+            preview = {
+                "language": language,
+                "title_field": title,
+                "body_field": body,
+                "title": preview_value(title),
+                "body": preview_value(body),
+                "alt": preview_value("image_alt") if "image" in form.fields else "",
+            }
+        context.update(
+            {
+                "image_field": form["image"] if "image" in form.fields else None,
+                "initial_image_url": self.initial_image_url,
+                "fallback_image_url": self.fallback_image_url,
+                "saved_visibility": self.saved_visibility,
+                "preview": preview,
+                "preview_languages": (("pt", _("Portuguese")), ("en", _("English"))),
+                "max_image_bytes": settings.FRONTOFFICE_IMAGE_MAX_UPLOAD_BYTES,
+                "shared_fields": [
+                    field
+                    for field in form
+                    if field.name not in {"image", "order", "is_active"}
+                    and not field.name.endswith(("_pt", "_en"))
+                ],
+                "bilingual_fields": [
+                    (language_code, language_label, fields)
+                    for language_code, language_label in (
+                        ("pt", _("Portuguese")),
+                        ("en", _("English")),
+                    )
+                    if (
+                        fields := [
+                            field for field in form if field.name.endswith("_" + language_code)
+                        ]
+                    )
+                ],
+            }
+        )
+        return context
+
+    def get_success_url(self):
+        return reverse(
+            "backoffice:site_content_collection",
+            kwargs={"collection": self.collection.slug},
+        )
+
+
+class ContentEntryCreateView(ContentEntryEditorMixin, CreateView):
+    initial = {"is_active": False}
+
+    def get_initial(self):
+        initial = super().get_initial()
+        if self.collection.slug == "slides":
+            initial["order"] = 1
+        return initial
 
     def form_valid(self, form):
         form.instance.updated_by = self.request.user
@@ -221,34 +404,74 @@ class ContentEntryCreateView(ContentCollectionMixin, CreateView):
             self.request,
             _("The %(content_type)s was created.") % {"content_type": self.collection.singular},
         )
+        if self.collection.slug == "slides":
+            self.object = save_slide_form(form, self.request.user)
+            return redirect(self.get_success_url())
         return super().form_valid(form)
 
-    def get_success_url(self):
-        return reverse(
-            "backoffice:site_content_collection",
-            kwargs={"collection": self.collection.slug},
-        )
 
+class ContentEntryUpdateView(ContentEntryEditorMixin, UpdateView):
+    def get_object(self, queryset=None):
+        if self.collection.slug == "slides":
+            queryset = self.get_queryset().order_by("order", "pk")
+            if self.request.method == "POST":
+                queryset = queryset.select_for_update()
+            slides = list(queryset)
+            entry = next((slide for slide in slides if slide.pk == self.kwargs["pk"]), None)
+            if entry is None:
+                raise Http404
+            self.slide_kind = entry.kind
+            group = [slide for slide in slides if slide.kind == entry.kind]
+            self.slide_revision = order_revision(group)
+            self.slide_position = group.index(entry) + 1
+        else:
+            entry = super().get_object(queryset)
+        self.initial_image_url = getattr(entry, "image_url", "")
+        if getattr(entry, "static_image_path", ""):
+            self.fallback_image_url = static(entry.static_image_path)
+        self.saved_visibility = entry.is_active
+        return entry
 
-class ContentEntryUpdateView(ContentCollectionMixin, UpdateView):
-    template_name = "backoffice/site_content_form.html"
+    def get_initial(self):
+        initial = super().get_initial()
+        if self.collection.slug == "slides":
+            initial["order"] = self.slide_position
+        return initial
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.collection.slug == "slides":
+            context["slide_revision"] = (
+                self.request.POST.get("slide_revision", "")
+                if self.request.method == "POST"
+                else self.slide_revision
+            )
+        return context
 
     def get_queryset(self):
         return self.collection.model.objects.all()
 
     def form_valid(self, form):
+        if (
+            self.collection.slug == "slides"
+            and self.request.POST.get("slide_revision") != self.slide_revision
+        ):
+            form.add_error(
+                None,
+                _("The carousel changed. Return to the list and reopen the slide before saving."),
+            )
+            response = self.form_invalid(form)
+            response.status_code = 409
+            return response
         form.instance.updated_by = self.request.user
         messages.success(
             self.request,
             _("The %(content_type)s was updated.") % {"content_type": self.collection.singular},
         )
+        if self.collection.slug == "slides":
+            self.object = save_slide_form(form, self.request.user, self.slide_kind)
+            return redirect(self.get_success_url())
         return super().form_valid(form)
-
-    def get_success_url(self):
-        return reverse(
-            "backoffice:site_content_collection",
-            kwargs={"collection": self.collection.slug},
-        )
 
 
 class ActivitiesDashboardView(StaffRequiredMixin, TemplateView):
@@ -266,12 +489,17 @@ class ActivitiesDashboardView(StaffRequiredMixin, TemplateView):
             "entitlement__customer__user",
             "entitlement__offering__catalog_offer__catalog_item",
         ).order_by("session__starts_at", "pet__name")
-        query = filters.get("q")
+        query = " ".join(filters.get("q", "").split())
         if query:
-            reservations = reservations.filter(
+            reservations = reservations.alias(
+                customer_name=Concat(
+                    "entitlement__customer__user__first_name",
+                    Value(" "),
+                    "entitlement__customer__user__last_name",
+                ),
+            ).filter(
                 Q(pet__name__icontains=query)
-                | Q(entitlement__customer__user__first_name__icontains=query)
-                | Q(entitlement__customer__user__last_name__icontains=query)
+                | Q(customer_name__icontains=query)
                 | Q(entitlement__customer__user__email__icontains=query)
             )
         if filters.get("start_date"):
@@ -303,13 +531,22 @@ class ActivitiesDashboardView(StaffRequiredMixin, TemplateView):
             .order_by("scheduled_starts_at", "created_at")
         )
         if query:
-            fulfilments = fulfilments.filter(
+            fulfilments = fulfilments.alias(
+                purchase_customer_name=Concat(
+                    "entitlement__customer__user__first_name",
+                    Value(" "),
+                    "entitlement__customer__user__last_name",
+                ),
+                stay_customer_name=Concat(
+                    "booking_service__stay__booking__customer__user__first_name",
+                    Value(" "),
+                    "booking_service__stay__booking__customer__user__last_name",
+                ),
+            ).filter(
                 Q(pet__name__icontains=query)
-                | Q(entitlement__customer__user__first_name__icontains=query)
-                | Q(entitlement__customer__user__last_name__icontains=query)
+                | Q(purchase_customer_name__icontains=query)
+                | Q(stay_customer_name__icontains=query)
                 | Q(entitlement__customer__user__email__icontains=query)
-                | Q(booking_service__stay__booking__customer__user__first_name__icontains=query)
-                | Q(booking_service__stay__booking__customer__user__last_name__icontains=query)
                 | Q(booking_service__stay__booking__customer__user__email__icontains=query)
             )
         if filters.get("catalog_type"):
@@ -323,6 +560,8 @@ class ActivitiesDashboardView(StaffRequiredMixin, TemplateView):
 
         paginator = Paginator(reservations, 30)
         page_obj = paginator.get_page(self.request.GET.get("page"))
+        now = timezone.now()
+        _prepare_reservation_actions(page_obj.object_list, now=now)
         today_sessions = ActivitySession.objects.filter(
             starts_at__date=today,
             is_cancelled=False,
@@ -396,6 +635,7 @@ class ServiceFulfilmentDetailView(StaffRequiredMixin, FormView):
         context.update(
             fulfilment=self.fulfilment,
             events=self.fulfilment.events.select_related("actor"),
+            return_url=self.return_url(),
         )
         return context
 
@@ -436,7 +676,17 @@ class ServiceFulfilmentDetailView(StaffRequiredMixin, FormView):
             form.add_error(None, exc.messages[0])
             return self.form_invalid(form)
         messages.success(self.request, success_message)
-        return redirect("backoffice:service_fulfilment_detail", pk=self.fulfilment.pk)
+        return_url = _operations_next_url(self.request)
+        return redirect(
+            reverse(
+                "backoffice:service_fulfilment_detail",
+                args=(self.fulfilment.pk,),
+                query={"next": return_url} if return_url else None,
+            )
+        )
+
+    def return_url(self):
+        return _operations_return_url(self.request, "backoffice:activities_dashboard")
 
 
 class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
@@ -463,12 +713,16 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
             "pet",
             "offering__catalog_offer__catalog_item",
         )
-        query = filters.get("q")
+        query = " ".join(filters.get("q", "").split())
         if query:
-            subscriptions = subscriptions.filter(
+            subscriptions = subscriptions.alias(
+                customer_name=Concat(
+                    "customer__user__first_name", Value(" "), "customer__user__last_name"
+                ),
+            ).filter(
                 Q(pet__name__icontains=query)
-                | Q(customer__user__first_name__icontains=query)
-                | Q(customer__user__last_name__icontains=query)
+                | Q(customer_name__icontains=query)
+                | Q(customer__user__username__icontains=query)
                 | Q(customer__user__email__icontains=query)
             )
         if filters.get("catalog_type"):
@@ -482,8 +736,8 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
         if filters.get("medical_priority"):
             subscriptions = subscriptions.filter(~Q(pet__medication="") | ~Q(pet__allergies=""))
 
-        week_start = timezone.now() - timedelta(days=timezone.localdate().weekday())
-        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
+        now = timezone.now()
+        week_start = subscription_week_start(now)
         week_end = week_start + timedelta(days=7)
         weekly_extra_uses = (
             WeeklyUsageAdjustment.objects.filter(
@@ -509,7 +763,13 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
                 Value(0),
                 output_field=IntegerField(),
             ),
-        ).order_by("catalog_type_name_snapshot", "pet__name", "customer__user__last_name")
+        ).order_by(
+            "customer__user__last_name",
+            "customer__user__first_name",
+            "customer_id",
+            "pet__name",
+            "pk",
+        )
 
         active_subscriptions = subscriptions.filter(
             status__in=(
@@ -517,7 +777,7 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
                 EntitlementStatus.PAST_DUE,
                 EntitlementStatus.CANCEL_AT_PERIOD_END,
             )
-        ).filter(Q(current_period_end__isnull=True) | Q(current_period_end__gt=timezone.now()))
+        ).filter(Q(current_period_end__isnull=True) | Q(current_period_end__gt=now))
 
         sessions = ActivitySession.objects.select_related("catalog_type").filter(
             starts_at__date__gte=start_date,
@@ -536,6 +796,8 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
         ).order_by("starts_at")
 
         daily_capacity = {}
+        type_capacity = defaultdict(int)
+        type_booked = defaultdict(int)
         total_capacity = 0
         total_booked = 0
         for session in sessions:
@@ -550,6 +812,8 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
             )
             daily_capacity[key]["capacity"] += session.capacity
             daily_capacity[key]["booked"] += session.booked_places
+            type_capacity[session.catalog_type_id] += session.capacity
+            type_booked[session.catalog_type_id] += session.booked_places
             total_capacity += session.capacity
             total_booked += session.booked_places
         capacity_rows = [
@@ -567,9 +831,13 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
             for (date, catalog_type_id), values in sorted(daily_capacity.items())
         ]
 
-        contracted_visits = sum(
-            entitlement.sessions_per_week_snapshot or 0 for entitlement in active_subscriptions
-        )
+        type_subscriptions = defaultdict(int)
+        type_allowances = defaultdict(int)
+        for entitlement in active_subscriptions:
+            type_id = entitlement.catalog_type_reference
+            type_subscriptions[type_id] += 1
+            type_allowances[type_id] += entitlement.sessions_per_week_snapshot or 0
+        contracted_visits = sum(type_allowances.values())
         period_days = (end_date - start_date).days + 1
         period_weeks = max(period_days / 7, 1)
         demand_rows = []
@@ -578,24 +846,13 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
             workflow__in=("full_day_slot", "timed_slot"),
         ).order_by("order", "name")
         for catalog_type in scheduled_types:
-            activity_subscriptions = active_subscriptions.filter(
-                catalog_type_reference=catalog_type.pk
-            )
-            activity_sessions = [
-                session for session in sessions if session.catalog_type_id == catalog_type.pk
-            ]
-            activity_capacity = sum(session.capacity for session in activity_sessions)
-            activity_booked = sum(session.booked_places for session in activity_sessions)
             demand_rows.append(
                 {
                     "activity_label": catalog_type.name,
-                    "active_dogs": activity_subscriptions.count(),
-                    "contracted_visits": sum(
-                        entitlement.sessions_per_week_snapshot or 0
-                        for entitlement in activity_subscriptions
-                    ),
-                    "weekly_capacity": round(activity_capacity / period_weeks, 1),
-                    "weekly_booked": round(activity_booked / period_weeks, 1),
+                    "active_dogs": type_subscriptions[catalog_type.pk],
+                    "contracted_visits": type_allowances[catalog_type.pk],
+                    "weekly_capacity": round(type_capacity[catalog_type.pk] / period_weeks, 1),
+                    "weekly_booked": round(type_booked[catalog_type.pk] / period_weeks, 1),
                 }
             )
         paginator = Paginator(subscriptions, 30)
@@ -613,6 +870,13 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
                 "page_obj": page_obj,
                 "paginator": paginator,
                 "is_paginated": page_obj.has_other_pages(),
+                "show_capacity": bool(
+                    self.request.GET.get("start_date") or self.request.GET.get("end_date")
+                ),
+                "show_advanced_filters": any(
+                    self.request.GET.get(name)
+                    for name in ("catalog_type", "catalog_level", "status", "medical_priority")
+                ),
                 "capacity_rows": capacity_rows,
                 "demand_rows": demand_rows,
                 "stats": {
@@ -627,6 +891,7 @@ class SubscriptionDashboardView(StaffRequiredMixin, TemplateView):
                         Q(status=EntitlementStatus.PAST_DUE)
                         | Q(access_blocked_at__isnull=False)
                         | Q(subscription_cycles__status=SubscriptionCycleStatus.DISPUTED)
+                        | Q(provider_operation__isnull=False)
                         | ~Q(last_payment_error="")
                     )
                     .distinct()
@@ -650,35 +915,47 @@ class SubscriptionDetailView(StaffRequiredMixin, DetailView):
             "offering__catalog_offer__catalog_item",
         )
 
-    def get_context_data(self, **kwargs):
+    def get_context_data(self, *, management_form=None, **kwargs):
         context = super().get_context_data(**kwargs)
+        return_url = _operations_return_url(self.request, "backoffice:subscriptions")
         context.update(
             {
-                "management_form": SubscriptionManagementForm(entitlement=self.object),
+                "management_form": (
+                    SubscriptionManagementForm(entitlement=self.object)
+                    if management_form is None
+                    else management_form
+                ),
                 "refund_form": SubscriptionRefundForm(),
-                "cycles": self.object.subscription_cycles.all(),
+                "cycles": mark_credit_notes_awaiting_verification(
+                    self.object.subscription_cycles.all(),
+                    activity_cycle_credit_reference,
+                ),
                 "management_events": self.object.management_events.select_related("actor"),
+                "upcoming_reservations": future_termination_reservations(
+                    self.object
+                ).select_related("session", "pet"),
                 "weekly_adjustments": self.object.weekly_usage_adjustments.select_related(
                     "created_by"
+                ),
+                "subscriptions_url": return_url,
+                "subscription_back_label": (
+                    _("Back to payments")
+                    if urlsplit(return_url).path == reverse("backoffice:payments")
+                    else _("Back to subscriptions")
                 ),
             }
         )
         return context
 
 
-class SubscriptionActionView(StaffRequiredMixin, View):
+class SubscriptionActionView(SubscriptionDetailView):
+    http_method_names = ["post", "options"]
+
     def post(self, request, pk):
-        entitlement = get_object_or_404(
-            ServiceEntitlement.objects.select_related("offering"),
-            pk=pk,
-            offering_mode_snapshot=OfferingMode.SUBSCRIPTION,
-        )
+        self.object = entitlement = self.get_object()
         form = SubscriptionManagementForm(request.POST, entitlement=entitlement)
         if not form.is_valid():
-            for errors in form.errors.values():
-                for error in errors:
-                    messages.error(request, error)
-            return redirect("backoffice:subscription_detail", pk=pk)
+            return self.render_to_response(self.get_context_data(management_form=form), status=400)
 
         action = form.cleaned_data["action"]
         reason = form.cleaned_data["reason"]
@@ -699,6 +976,9 @@ class SubscriptionActionView(StaffRequiredMixin, View):
                     reason=reason,
                 )
             elif action == form.TERMINATE:
+                review = self._review_termination(request, entitlement, reason)
+                if review is not None:
+                    return review
                 terminate_subscription(entitlement, actor=request.user, reason=reason)
             elif action == form.BLOCK_ACCESS:
                 set_subscription_access_block(
@@ -728,6 +1008,69 @@ class SubscriptionActionView(StaffRequiredMixin, View):
             messages.success(request, _("Subscription updated."))
         return redirect("backoffice:subscription_detail", pk=pk)
 
+    def _review_termination(self, request, entitlement, reason):
+        sessions = list(
+            future_termination_reservations(entitlement).select_related("session").order_by("pk")
+        )
+        signature = salted_hmac(
+            "activity.subscription.termination.review",
+            json.dumps(
+                [
+                    entitlement.pk,
+                    request.user.pk,
+                    reason,
+                    [
+                        (booking.pk, booking.session_id, booking.session.starts_at.isoformat())
+                        for booking in sessions
+                    ],
+                ]
+            ),
+            algorithm="sha256",
+        ).hexdigest()
+        if compare_digest(request.POST.get("termination_review", "").encode(), signature.encode()):
+            return None
+        return render(
+            request,
+            "backoffice/subscription_termination_review.html",
+            {
+                "entitlement": entitlement,
+                "reason": reason,
+                "reservations": sessions,
+                "termination_review": signature,
+            },
+        )
+
+
+def _review_activity_refund_retry(
+    request, record, *, amount, reference, version, action_url, back_url
+):
+    if amount is None or not reference:
+        messages.error(request, _("The original refund amount or reference is unavailable."))
+        return redirect(back_url)
+    signature = salted_hmac(
+        "activity.refund.retry.review",
+        json.dumps(
+            [record._meta.label, record.pk, request.user.pk, str(amount), reference, version],
+        ),
+        algorithm="sha256",
+    ).hexdigest()
+    if request.POST.get("action") == "confirm_retry" and compare_digest(
+        request.POST.get("review_signature", "").encode(), signature.encode()
+    ):
+        return None
+    return render(
+        request,
+        "backoffice/activity_refund_retry_review.html",
+        {
+            "refund_amount": amount,
+            "refund_reference": reference,
+            "action_url": action_url,
+            "back_url": back_url,
+            "review_signature": signature,
+            "refund_id": record.pk if isinstance(record, EntitlementRefund) else None,
+        },
+    )
+
 
 class SubscriptionCycleRefundView(StaffRequiredMixin, View):
     def post(self, request, pk):
@@ -736,28 +1079,51 @@ class SubscriptionCycleRefundView(StaffRequiredMixin, View):
             pk=pk,
             status=SubscriptionCycleStatus.PAID,
         )
-        form = SubscriptionRefundForm(request.POST)
-        if not form.is_valid():
-            for errors in form.errors.values():
-                for error in errors:
-                    messages.error(request, error)
+        back_url = reverse("backoffice:subscription_detail", args=(cycle.entitlement_id,))
+        review_version = None
+        if cycle.refund_requires_manual_retry:
+            review_version = refund_submission_version(cycle)
+            response = _review_activity_refund_retry(
+                request,
+                cycle,
+                amount=cycle.refund_amount_eur,
+                reference=cycle.refund_reference,
+                version=review_version,
+                action_url=reverse("backoffice:subscription_cycle_refund", args=(cycle.pk,)),
+                back_url=back_url,
+            )
+            if response is not None:
+                return response
+            amount = cycle.refund_amount_eur
+            reason = _("Manual refund retry")
         else:
-            try:
-                request_subscription_cycle_refund(
-                    cycle,
-                    amount=form.cleaned_data["amount"],
-                    actor=request.user,
-                    reason=form.cleaned_data["reason"],
-                )
-            except Exception as exc:
-                logger.exception(
-                    "Subscription cycle refund request failed",
-                    extra={"cycle_id": cycle.pk},
-                )
-                messages.error(request, str(exc))
-            else:
-                messages.success(request, _("The refund was requested."))
-        return redirect("backoffice:subscription_detail", pk=cycle.entitlement_id)
+            if request.POST.get("action") == "confirm_retry":
+                return redirect(back_url)
+            form = SubscriptionRefundForm(request.POST)
+            if not form.is_valid():
+                for errors in form.errors.values():
+                    for error in errors:
+                        messages.error(request, error)
+                return redirect(back_url)
+            amount = form.cleaned_data["amount"]
+            reason = form.cleaned_data["reason"]
+        try:
+            request_subscription_cycle_refund(
+                cycle,
+                amount=amount,
+                actor=request.user,
+                reason=reason,
+                review_version=review_version,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Subscription cycle refund request failed",
+                extra={"cycle_id": cycle.pk},
+            )
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, _("The refund was requested."))
+        return redirect(back_url)
 
 
 class EntitlementDetailView(StaffRequiredMixin, DetailView):
@@ -779,18 +1145,25 @@ class EntitlementDetailView(StaffRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        refunds = self.object.refunds.select_related("requested_by")
-        reserved_refund_total = refunds.filter(
-            status__in=(RefundStatus.PENDING, RefundStatus.REFUNDED),
-        ).aggregate(total=Sum("amount_eur"))["total"] or Decimal("0.00")
-        refundable_balance = max(
-            self.object.total_price_eur - reserved_refund_total,
-            Decimal("0.00"),
+        return_url = _operations_next_url(self.request)
+        if return_url and urlsplit(return_url).path == reverse("backoffice:payments"):
+            context["payments_return_url"] = return_url
+            context["entitlement_profile_origin"] = self.request.get_full_path()
+        refunds = mark_credit_notes_awaiting_verification(
+            self.object.refunds.select_related("requested_by"),
+            activity_refund_reference,
         )
+        refundable_balance = refundable_entitlement_balance(self.object)
+        reservations = future_refund_reservations(self.object).select_related("session")
+        for reservation in reservations:
+            reservation.access_warning = reservation_access_warning(
+                self.object, reservation.session.starts_at, for_staff=True
+            )
         context.update(
             {
                 "credit_entries": self.object.credit_entries.select_related("created_by"),
                 "fulfilments": self.object.fulfilments.order_by("source_unit_number", "id"),
+                "upcoming_reservations": reservations,
                 "management_events": self.object.management_events.select_related("actor"),
                 "refunds": refunds,
                 "refundable_balance": refundable_balance,
@@ -800,10 +1173,12 @@ class EntitlementDetailView(StaffRequiredMixin, DetailView):
                     and refundable_balance > Decimal("0.00")
                 ),
                 "refund_form": EntitlementRefundForm(
+                    auto_id="id_purchase_refund_%s",
                     initial={
                         "amount": refundable_balance,
+                        "request_token": uuid4(),
                         "revoke_remaining_access": True,
-                    }
+                    },
                 ),
                 "access_form": EntitlementAccessForm(
                     initial={
@@ -826,6 +1201,31 @@ class EntitlementRefundView(StaffRequiredMixin, View):
             pk=pk,
             offering_mode_snapshot__in=(OfferingMode.ONE_OFF, OfferingMode.PACK),
         )
+        action = request.POST.get("action")
+        if action in {"recover", "confirm_retry"}:
+            try:
+                refund_id = int(request.POST.get("refund_id", ""))
+            except ValueError as exc:
+                raise Http404 from exc
+            refund = get_object_or_404(entitlement.refunds, pk=refund_id)
+            review_version = None
+            if refund.refund_requires_manual_retry:
+                review_version = refund_submission_version(refund)
+                response = _review_activity_refund_retry(
+                    request,
+                    refund,
+                    amount=refund.amount_eur,
+                    reference=refund.refund_reference,
+                    version=review_version,
+                    action_url=reverse("backoffice:entitlement_refund", args=(entitlement.pk,)),
+                    back_url=reverse("backoffice:entitlement_detail", args=(entitlement.pk,)),
+                )
+                if response is not None:
+                    return response
+            elif action == "confirm_retry":
+                return redirect("backoffice:entitlement_detail", pk=entitlement.pk)
+            return self._recover(request, entitlement, refund, review_version=review_version)
+
         form = EntitlementRefundForm(request.POST)
         if not form.is_valid():
             for errors in form.errors.values():
@@ -833,13 +1233,49 @@ class EntitlementRefundView(StaffRequiredMixin, View):
                     messages.error(request, error)
             return redirect("backoffice:entitlement_detail", pk=entitlement.pk)
 
+        values = form.cleaned_data
+        signature = salted_hmac(
+            "activity.refund.review",
+            json.dumps(
+                [
+                    entitlement.pk,
+                    request.user.pk,
+                    str(values["request_token"]),
+                    format(values["amount"], ".2f"),
+                    values["reason"],
+                    values["revoke_remaining_access"],
+                ]
+            ),
+            algorithm="sha256",
+        ).hexdigest()
+        if request.POST.get("action") != "confirm" or not compare_digest(
+            values["review_signature"], signature
+        ):
+            return render(
+                request,
+                "backoffice/entitlement_refund_review.html",
+                {
+                    "entitlement": entitlement,
+                    "refund": values,
+                    "request_token": values["request_token"],
+                    "review_signature": signature,
+                    "refundable_balance": refundable_entitlement_balance(entitlement),
+                    "future_reservation_count": (
+                        future_refund_reservations(entitlement).count()
+                        if values["revoke_remaining_access"]
+                        else None
+                    ),
+                },
+            )
+
         try:
-            request_entitlement_refund(
+            refund = request_entitlement_refund(
                 entitlement,
-                amount=form.cleaned_data["amount"],
+                amount=values["amount"],
                 actor=request.user,
-                reason=form.cleaned_data["reason"],
-                revoke_remaining_access=form.cleaned_data["revoke_remaining_access"],
+                reason=values["reason"],
+                revoke_remaining_access=values["revoke_remaining_access"],
+                request_token=values["request_token"],
             )
         except PaymentGatewayError as exc:
             logger.exception(
@@ -848,14 +1284,34 @@ class EntitlementRefundView(StaffRequiredMixin, View):
             )
             messages.error(request, str(exc))
         else:
-            messages.success(
-                request,
-                _(
-                    "The refund was requested. Access changes and the credit note "
-                    "are applied only after provider confirmation."
-                ),
-            )
+            self._report(request, refund)
         return redirect("backoffice:entitlement_detail", pk=entitlement.pk)
+
+    def _recover(self, request, entitlement, refund, *, review_version):
+        try:
+            if refund.status == RefundStatus.PENDING and refund.provider_refund_id:
+                refund = reconcile_entitlement_refund(refund)
+            else:
+                refund = retry_entitlement_refund_request(
+                    refund, actor=request.user, review_version=review_version
+                )
+        except PaymentGatewayError as exc:
+            messages.error(request, str(exc))
+        else:
+            self._report(request, refund)
+        return redirect("backoffice:entitlement_detail", pk=entitlement.pk)
+
+    def _report(self, request, refund):
+        if refund.status == RefundStatus.REFUNDED:
+            messages.success(request, _("This refund has already been confirmed."))
+        elif refund.status == RefundStatus.FAILED:
+            messages.warning(
+                request, _("The refund needs review or recovery before any new request.")
+            )
+        else:
+            messages.success(
+                request, _("The refund is awaiting confirmation by the payment provider.")
+            )
 
 
 class EntitlementAccessView(StaffRequiredMixin, View):
@@ -891,12 +1347,162 @@ class EntitlementAccessView(StaffRequiredMixin, View):
         return _safe_return_url(request, request.POST.get("next"), fallback=fallback)
 
 
-class ActivitySessionCreateView(StaffRequiredMixin, CreateView):
+def _prepare_reservation_actions(reservations, *, now):
+    actionable = [
+        reservation
+        for reservation in reservations
+        if not reservation.session.is_cancelled
+        and (
+            reservation.status == ReservationStatus.BOOKED
+            or (
+                reservation.status in (ReservationStatus.ATTENDED, ReservationStatus.NO_SHOW)
+                and reservation.session.starts_at <= now
+            )
+        )
+    ]
+    with_history = [
+        reservation
+        for reservation in actionable
+        if reservation.status != ReservationStatus.ATTENDED
+        and (reservation.session.starts_at <= now or reservation.entitlement.access_blocked_at)
+    ]
+    prefetch_related_objects(with_history, *reservation_attendance_prefetches())
+    for reservation in actionable:
+        has_started = reservation.session.starts_at <= now
+        is_booked = reservation.status == ReservationStatus.BOOKED
+        reservation.can_record_attendance = is_booked and has_started
+        reservation.can_cancel = is_booked and not has_started
+        if reservation.status == ReservationStatus.ATTENDED:
+            reservation.can_correct_attendance = True
+            continue
+        reservation.access_warning = reservation_access_warning(
+            reservation.entitlement,
+            reservation.session.starts_at,
+            check_history=has_started,
+            for_staff=True,
+        )
+        reservation.can_correct_attendance = (
+            reservation.status == ReservationStatus.NO_SHOW and not reservation.access_warning
+        )
+
+
+class ActivitySessionDetailView(StaffRequiredMixin, DetailView):
+    template_name = "backoffice/activity_session_detail.html"
+    context_object_name = "session"
+
+    def get_queryset(self):
+        return (
+            ActivitySession.objects.select_related("catalog_type")
+            .prefetch_related("trainers")
+            .annotate(
+                reserved_places_value=Count(
+                    "reservations", filter=Q(reservations__status__in=RESERVED_PLACE_STATUSES)
+                )
+            )
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        session = self.object
+        now = timezone.now()
+        reservations = list(
+            session.reservations.select_related(
+                "pet__species", "pet__owner__user", "entitlement__customer__user"
+            ).order_by("pet__name", "pk")
+        )
+        _prepare_reservation_actions(reservations, now=now)
+        participants, cancellations = [], []
+        for reservation in reservations:
+            if reservation.status in (
+                ReservationStatus.CANCELLED,
+                ReservationStatus.LATE_CANCELLED,
+            ):
+                cancellations.append(reservation)
+                continue
+            owner = reservation.pet.owner.user
+            if not owner.is_staff or owner.pk == self.request.user.pk:
+                reservation.owner_profile_url = reverse("backoffice:user_detail", args=(owner.pk,))
+            participants.append(reservation)
+
+        origin = _operations_next_url(self.request)
+        return_url = origin or reverse(
+            "backoffice:calendar",
+            query={
+                "from": timezone.localdate(session.starts_at),
+                "service": session.catalog_type_id,
+            },
+        )
+        if urlsplit(return_url).path == reverse("backoffice:calendar"):
+            return_url = _calendar_url_for_session(return_url, session)
+        session_url = reverse(
+            "backoffice:activity_session_detail",
+            args=(session.pk,),
+            query={"next": return_url} if origin else None,
+        )
+        roster_notice_tag = _roster_notice_tag(session.pk, "participants")
+        notices = {roster_notice_tag: []}
+        for reservation in participants:
+            reservation.anchor = _participant_anchor(reservation)
+            reservation.attendance_return_url = f"{session_url}#{reservation.anchor}"
+            notice_tag = _roster_notice_tag(session.pk, reservation.anchor)
+            reservation.roster_messages = notices[notice_tag] = []
+        page_messages = []
+        for message in messages.get_messages(self.request):
+            if message.extra_tags in notices:
+                notices[message.extra_tags].append(message)
+            else:
+                page_messages.append(message)
+        attendance_counts = Counter(reservation.status for reservation in participants)
+        context.update(
+            participants=participants,
+            cancellations=cancellations,
+            can_accept_reservations=not session.is_cancelled and session.starts_at > now,
+            attendance_counts=attendance_counts
+            if session.starts_at <= now and not session.is_cancelled
+            else None,
+            roster_page_messages=page_messages,
+            roster_messages=notices[roster_notice_tag],
+            return_url=return_url,
+            session_url=session_url,
+            cancellation_return_url=f"{session_url}#participants",
+            edit_url=reverse(
+                "backoffice:activity_session_edit",
+                args=(session.pk,),
+                query={"next": session_url},
+            ),
+        )
+        return context
+
+
+class ActivitySessionPageMixin(StaffRequiredMixin):
     model = ActivitySession
     form_class = ActivitySessionForm
     template_name = "backoffice/activity_session_form.html"
+    default_success_route = "backoffice:calendar"
+    success_message_tag = ""
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["return_url"] = _operations_return_url(self.request, "backoffice:calendar")
+        return context
+
+    def get_success_url(self):
+        next_url = _operations_next_url(self.request)
+        if not next_url:
+            return reverse(self.default_success_route)
+        if urlsplit(next_url).path != reverse("backoffice:calendar"):
+            return next_url
+        self.success_message_tag = _calendar_session_anchor(self.object)
+        return _calendar_url_for_session(next_url, self.object)
+
+
+class ActivitySessionCreateView(ActivitySessionPageMixin, CreateView):
+    default_success_route = "backoffice:activities_dashboard"
+
+    @transaction.atomic
     def form_valid(self, form):
+        if not form.lock_and_check_trainers():
+            return self.form_invalid(form)
         form.instance.created_by = self.request.user
         response = super().form_valid(form)
         _record_activity_session_change(
@@ -904,42 +1510,77 @@ class ActivitySessionCreateView(StaffRequiredMixin, CreateView):
             actor=self.request.user,
             action="created",
         )
-        messages.success(self.request, _("Session scheduled."))
+        messages.success(self.request, _("Session scheduled."), extra_tags=self.success_message_tag)
         return response
 
-    def get_success_url(self):
-        return reverse("backoffice:activities_dashboard")
 
+class ActivitySessionUpdateView(ActivitySessionPageMixin, UpdateView):
+    def get_initial(self):
+        return {**super().get_initial(), "edit_revision": self._edit_revision(self.object)}
 
-class ActivitySessionUpdateView(StaffRequiredMixin, UpdateView):
-    model = ActivitySession
-    form_class = ActivitySessionForm
-    template_name = "backoffice/activity_session_form.html"
+    def _edit_revision(self, session):
+        values = (
+            self.request.user.pk,
+            session.pk,
+            session.updated_at,
+            session.source_series_id,
+            session.is_cancelled,
+            session.title,
+            session.catalog_type_id,
+            session.starts_at,
+            session.ends_at,
+            session.capacity,
+            session.notes,
+            sorted(session.eligible_levels.values_list("pk", flat=True)),
+            sorted(session.trainers.values_list("pk", flat=True)),
+        )
+        return salted_hmac(
+            "activity-session-edit", json.dumps(values, default=str), algorithm="sha256"
+        ).hexdigest()
 
     def form_valid(self, form):
-        previous_session = ActivitySession.objects.get(pk=form.instance.pk)
         with transaction.atomic():
+            if form.original_series_id is not None:
+                SessionSeries.objects.select_for_update().get(pk=form.original_series_id)
+            if not form.lock_and_check_trainers():
+                return self.form_invalid(form)
+            locked_session = get_object_or_404(
+                ActivitySession.objects.select_for_update(), pk=form.instance.pk
+            )
+            self.object = locked_session
+            if not locked_session.is_cancelled and not compare_digest(
+                form.cleaned_data["edit_revision"], self._edit_revision(locked_session)
+            ):
+                form.add_error(
+                    "edit_revision",
+                    _("This session changed while you were editing. Reload and try again."),
+                )
+                return self.form_invalid(form)
+            if not form.validate_locked_session(locked_session):
+                return self.form_invalid(form)
+            previous_session = copy(locked_session)
+            form.instance = construct_instance(form, locked_session, form._meta.fields)
             response = super().form_valid(form)
-            _record_activity_session_change(
+            event = _record_activity_session_change(
                 form,
                 actor=self.request.user,
                 action="updated",
                 previous_session=previous_session,
             )
-            notify_activity_session_rescheduled(
-                self.object,
-                previous_starts_at=previous_session.starts_at,
-                previous_ends_at=previous_session.ends_at,
-            )
-        messages.success(self.request, _("Session updated."))
+            if event.details["schedule_changed"]:
+                queue_session_notices(
+                    event,
+                    self.object.reservations.filter(status=ReservationStatus.BOOKED).values_list(
+                        "pk", flat=True
+                    ),
+                )
+        messages.success(self.request, _("Session updated."), extra_tags=self.success_message_tag)
         return response
-
-    def get_success_url(self):
-        return reverse("backoffice:calendar")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["cancellation_form"] = ActivitySessionCancellationForm()
+        context["can_cancel_session"] = self.object.starts_at > timezone.now()
         context["session_events"] = self.object.events.select_related("actor")
         return context
 
@@ -952,7 +1593,14 @@ class ActivitySessionCancelView(StaffRequiredMixin, View):
             for errors in form.errors.values():
                 for error in errors:
                     messages.error(request, error)
-            return redirect("backoffice:activity_session_edit", pk=session.pk)
+            return_url = _operations_next_url(request)
+            return redirect(
+                reverse(
+                    "backoffice:activity_session_edit",
+                    args=(session.pk,),
+                    query={"next": return_url} if return_url else None,
+                )
+            )
         try:
             _cancelled_session, reservation_count = cancel_activity_session(
                 session,
@@ -967,24 +1615,31 @@ class ActivitySessionCancelView(StaffRequiredMixin, View):
                 _("Session cancelled; %(count)s customer reservations were released.")
                 % {"count": reservation_count},
             )
-        return redirect("backoffice:calendar")
+        return redirect(_operations_return_url(request, "backoffice:calendar"))
 
 
 def _record_activity_session_change(form, *, actor, action, previous_session=None):
     session = form.instance
     previous_schedule = None
+    schedule_changed = False
     if previous_session is not None:
+        schedule_changed = (session.starts_at, session.ends_at) != (
+            previous_session.starts_at,
+            previous_session.ends_at,
+        )
         previous_schedule = {
             "starts_at": previous_session.starts_at.isoformat(),
             "ends_at": previous_session.ends_at.isoformat(),
             "capacity": previous_session.capacity,
             "catalog_type_id": previous_session.catalog_type_id,
         }
-    ActivitySessionEvent.objects.create(
+    return ActivitySessionEvent.objects.create(
         session=session,
         action=action,
         actor=actor,
         details={
+            "title": session.title,
+            "schedule_changed": schedule_changed,
             "catalog_type_id": session.catalog_type_id,
             "starts_at": session.starts_at.isoformat(),
             "ends_at": session.ends_at.isoformat(),
@@ -1001,46 +1656,151 @@ def _record_activity_session_change(form, *, actor, action, previous_session=Non
     )
 
 
+def bounded_day(day, offset):
+    ordinal = min(date.max.toordinal(), max(date.min.toordinal(), day.toordinal() + offset))
+    return date.fromordinal(ordinal)
+
+
+def _calendar_session_anchor(session):
+    return f"calendar-session-{session.pk}"
+
+
+def _calendar_url_for_session(calendar_url, session):
+    destination = urlsplit(calendar_url)
+    today = timezone.localdate()
+    query = QueryDict(destination.query, mutable=True)
+    filters = getattr(_calendar_filter_form(query, today=today), "cleaned_data", {})
+    start = filters.get("from") or today
+    service = filters.get("service")
+    matching_service = (
+        service.pk == session.catalog_type_id if service else not query.get("service")
+    )
+    session_day = timezone.localdate(session.starts_at)
+    if not matching_service or not start <= session_day <= bounded_day(start, 41):
+        query["from"] = session_day.isoformat()
+        if not matching_service:
+            query.pop("service", None)
+        destination = destination._replace(query=query.urlencode())
+    return destination._replace(fragment=_calendar_session_anchor(session)).geturl()
+
+
+def _calendar_filter_form(data, *, today):
+    data = data.copy()
+    requested_date = data.get("from")
+    if requested_date:
+        try:
+            data["from"] = timezone.datetime.fromisoformat(requested_date).date().isoformat()
+        except ValueError:
+            pass
+    form = CalendarFilterForm(data or None, initial={"from": today})
+    form.is_valid()
+    return form
+
+
 class CalendarView(StaffRequiredMixin, TemplateView):
     template_name = "backoffice/calendar.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        start_date = self.request.GET.get("from") or timezone.localdate()
-        if isinstance(start_date, str):
-            try:
-                start_date = timezone.datetime.fromisoformat(start_date).date()
-            except ValueError:
-                start_date = timezone.localdate()
-        end_date = start_date + timedelta(days=41)
+        today = timezone.localdate()
+        filter_form = _calendar_filter_form(self.request.GET, today=today)
+        filters = getattr(filter_form, "cleaned_data", {})
+        start_date = filters.get("from") or today
+        end_date = bounded_day(start_date, 41)
+        service = filters.get("service")
         sessions = (
             ActivitySession.objects.filter(
-                starts_at__date__gte=start_date,
-                starts_at__date__lte=end_date,
+                starts_at__date__range=(start_date, end_date),
             )
-            .select_related("catalog_type", "source_series")
-            .prefetch_related("trainers", "eligible_levels")
+            .select_related("catalog_type")
+            .prefetch_related("trainers")
             .annotate(
                 booked_places=Count(
                     "reservations",
                     filter=Q(reservations__status__in=RESERVED_PLACE_STATUSES),
-                )
+                ),
+                participant_count=Count(
+                    "reservations",
+                    filter=Q(
+                        reservations__status__in=(
+                            *RESERVED_PLACE_STATUSES,
+                            ReservationStatus.NO_SHOW,
+                        )
+                    ),
+                ),
             )
-            .order_by("starts_at")
+            .order_by("starts_at", "pk")
         )
+        closures = OperationalClosure.objects.filter(
+            is_active=True,
+            starts_at__date__lte=end_date,
+            ends_at__date__gte=start_date,
+        )
+        if service:
+            sessions = sessions.filter(catalog_type=service)
+            closures = closures.filter(
+                Q(all_operational_services=True) | Q(catalog_types=service),
+            ).distinct()
+
+        now = timezone.now()
+        by_day = {}
+        by_anchor = {}
+        for session in sessions:
+            day = timezone.localtime(session.starts_at).date()
+            session.open_places = max(0, session.capacity - session.booked_places)
+            session.has_started = session.starts_at <= now
+            session.has_ended = session.ends_at <= now
+            session.calendar_anchor = _calendar_session_anchor(session)
+            session.calendar_messages = []
+            by_day.setdefault(day, []).append(session)
+            by_anchor[session.calendar_anchor] = session
+        calendar_page_messages = []
+        for message in messages.get_messages(self.request):
+            session = (
+                by_anchor.get(message.extra_tags) if message.level == messages.SUCCESS else None
+            )
+            if session is None:
+                calendar_page_messages.append(message)
+            else:
+                session.calendar_messages.append(message)
+        weeks = {}
+        for offset in range((end_date - start_date).days + 1):
+            day = bounded_day(start_date, offset)
+            week = weeks.setdefault(bounded_day(day, -day.weekday()), [None] * 7)
+            week[day.weekday()] = {"date": day, "sessions": by_day.get(day, ())}
+        active_weeks = [
+            week for week in weeks.values() if any(item and item["sessions"] for item in week)
+        ]
+        week_sections = []
+        for days in active_weeks:
+            dates = [day["date"] for day in days if day]
+            week_sections.append(
+                {
+                    "days": days,
+                    "first_date": dates[0],
+                    "last_date": dates[-1],
+                    "is_partial": len(dates) < 7,
+                    "anchor": f"calendar-week-{dates[0].isoformat()}",
+                }
+            )
+
+        def page_url(day):
+            query = {"from": day.isoformat()}
+            if service:
+                query["service"] = service.pk
+            return "?" + urlencode(query)
+
         context.update(
-            {
-                "sessions": sessions,
-                "start_date": start_date,
-                "end_date": end_date,
-                "previous_date": start_date - timedelta(days=42),
-                "next_date": start_date + timedelta(days=42),
-                "closures": OperationalClosure.objects.filter(
-                    is_active=True,
-                    starts_at__date__lte=end_date,
-                    ends_at__date__gte=start_date,
-                ).prefetch_related("catalog_types"),
-            }
+            calendar_page_messages=calendar_page_messages,
+            filter_form=filter_form,
+            start_date=start_date,
+            end_date=end_date,
+            weeks=active_weeks,
+            week_sections=week_sections,
+            previous_url=page_url(bounded_day(start_date, -42)) if start_date > date.min else "",
+            next_url=page_url(bounded_day(start_date, 42)) if end_date < date.max else "",
+            today_url=page_url(today),
+            closures=closures,
         )
         return context
 
@@ -1049,6 +1809,13 @@ class TrainerListView(StaffRequiredMixin, ListView):
     model = Trainer
     context_object_name = "trainers"
     template_name = "backoffice/trainer_list.html"
+
+
+class TrainerPhotoView(StaffRequiredMixin, DetailView):
+    model = Trainer
+
+    def get(self, request, *args, **kwargs):
+        return private_image_response(self.get_object().image)
 
 
 class TrainerFormMixin(StaffRequiredMixin):
@@ -1081,9 +1848,25 @@ class SessionSeriesListView(StaffRequiredMixin, ListView):
     template_name = "backoffice/session_series_list.html"
 
     def get_queryset(self):
-        return SessionSeries.objects.select_related("catalog_type").prefetch_related(
-            "trainers", "eligible_levels"
+        return (
+            SessionSeries.objects.select_related("catalog_type")
+            .prefetch_related("trainers", "eligible_levels")
+            .annotate(
+                latest_session_starts_at=Max(
+                    "sessions__starts_at", filter=Q(sessions__is_cancelled=False)
+                )
+            )
+            .order_by("starts_on", "starts_at_time", "pk")
         )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        for series in context["series_list"]:
+            series.planned_sessions, series.long_schedule = weekly_schedule_size(
+                series.starts_on, series.ends_on, series.weekdays
+            )
+            series.confirmation_version = series.updated_at.isoformat()
+        return context
 
 
 class SessionSeriesFormMixin(StaffRequiredMixin):
@@ -1094,17 +1877,37 @@ class SessionSeriesFormMixin(StaffRequiredMixin):
     def form_valid(self, form):
         if form.instance.created_by_id is None:
             form.instance.created_by = self.request.user
-        response = super().form_valid(form)
-        result = materialize_session_series(self.object)
+        original_object = self.object
+        try:
+            with transaction.atomic():
+                response = super().form_valid(form)
+                result = materialize_session_series(self.object)
+        except ValidationError as exc:
+            self.object = original_object
+            form.add_error(None, ValidationError(exc.messages))
+            return self.form_invalid(form)
         messages.success(
             self.request,
             _("Schedule saved: %(created)s sessions created and %(skipped)s closed days skipped.")
             % {"created": result.created, "skipped": result.skipped_closed},
         )
+        if result.trainer_conflicts:
+            messages.warning(
+                self.request,
+                _(
+                    "Some sessions could not be generated because a trainer is already booked. "
+                    "Review the weekly schedule to resolve overlaps."
+                ),
+            )
         return response
 
     def get_success_url(self):
-        return reverse("backoffice:session_series")
+        return _operations_return_url(self.request, "backoffice:session_series")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["return_url"] = self.get_success_url()
+        return context
 
 
 class SessionSeriesCreateView(SessionSeriesFormMixin, CreateView):
@@ -1116,8 +1919,18 @@ class SessionSeriesUpdateView(SessionSeriesFormMixin, UpdateView):
 
 
 class SessionSeriesMaterializeView(StaffRequiredMixin, View):
+    @transaction.atomic
     def post(self, request, pk):
-        series = get_object_or_404(SessionSeries, pk=pk)
+        series = get_object_or_404(SessionSeries.objects.select_for_update(), pk=pk)
+        _count, long_schedule = weekly_schedule_size(
+            series.starts_on, series.ends_on, series.weekdays
+        )
+        confirmed = request.POST.get("confirm_long_schedule") == "on" and (
+            request.POST.get("expected_updated_at") == series.updated_at.isoformat()
+        )
+        if series.is_active and long_schedule and not confirmed:
+            messages.error(request, _("Confirm a schedule that spans more than one year."))
+            return redirect(_operations_return_url(request, "backoffice:session_series"))
         try:
             result = materialize_session_series(series)
         except ValidationError as exc:
@@ -1136,7 +1949,7 @@ class SessionSeriesMaterializeView(StaffRequiredMixin, View):
                     "conflicts": result.trainer_conflicts,
                 },
             )
-        return redirect("backoffice:session_series")
+        return redirect(_operations_return_url(request, "backoffice:session_series"))
 
 
 class ClosureListView(StaffRequiredMixin, ListView):
@@ -1225,26 +2038,199 @@ class WeeklyUsageAdjustmentCreateView(StaffRequiredMixin, FormView):
         return redirect("backoffice:subscription_detail", pk=self.entitlement.pk)
 
 
-class CatalogListView(StaffRequiredMixin, TemplateView):
-    """Catalog landing page: business hierarchy, not raw ERP records."""
+CATALOG_VISIBILITY = {
+    "public": _("On the website"),
+    "extra": _("Extra"),
+    "team": _("Team only"),
+    "paused": _("Inactive"),
+}
 
+
+def catalog_management_offers():
+    """Classify offers by the public purchase and reservation paths."""
+    available = CatalogOffer.objects.available().filter(pk=OuterRef("pk"))
+    public = Q(is_public=True) & (
+        Q(catalog_type__workflow=CatalogWorkflow.DATE_RANGE, catalog_item__currency__iexact="EUR")
+        | Q(is_standalone=True, activity_offering__is_published=True) & online_activity_prices()
+    )
+    assignments = AddOnAvailability.objects.filter(
+        add_on_id=OuterRef("pk"),
+        is_active=True,
+        target_type__is_active=True,
+    ).filter(Q(target_level__isnull=True) | Q(target_level__is_active=True))
+    hotel_assignment = assignments.filter(target_type__workflow=CatalogWorkflow.DATE_RANGE)
+    activity_assignment = assignments.filter(
+        target_type__workflow__in=(CatalogWorkflow.FULL_DAY_SLOT, CatalogWorkflow.TIMED_SLOT),
+    )
+    extra = Q(
+        catalog_type__workflow=CatalogWorkflow.FLEXIBLE,
+        activity_offering__mode=OfferingMode.ONE_OFF,
+        activity_offering__is_published=True,
+    ) & (
+        (Q(is_public=True, catalog_item__currency__iexact="EUR") & Q(Exists(hotel_assignment)))
+        | (online_activity_prices() & Q(Exists(activity_assignment)))
+    )
+    return CatalogOffer.objects.select_related(
+        "catalog_type",
+        "level",
+        "catalog_item",
+        "activity_offering",
+    ).annotate(
+        management_visibility=Case(
+            When(~Exists(available), then=Value("paused")),
+            When(public, then=Value("public")),
+            When(extra, then=Value("extra")),
+            default=Value("team"),
+        ),
+    )
+
+
+def catalog_hotel_photo_sources(offers):
+    if not any(offer.catalog_item.supersedes_id for offer in offers):
+        return {}
+    return {
+        pk: (code, previous)
+        for pk, code, previous in CatalogItem.objects.filter(
+            booking_kind=hotel_models.CatalogBookingKind.STAY,
+        ).values_list("pk", "item_code", "supersedes_id")
+    }
+
+
+def catalog_management_image(service, offers, hotel_sources):
+    if service.image:
+        return service.image_url
+    for offer in offers:
+        if offer.image or (offer.level_id and offer.level.image):
+            return offer.image_url
+    if service.workflow == CatalogWorkflow.DATE_RANGE:
+        for offer in offers:
+            item = offer.catalog_item
+            code, previous = item.item_code, item.supersedes_id
+            seen = {item.pk}
+            while True:
+                if photo := HOTEL_PHOTOS.get(code):
+                    return static(photo)
+                if previous not in hotel_sources or previous in seen:
+                    break
+                seen.add(previous)
+                code, previous = hotel_sources[previous]
+        return ""
+    return service.workflow_image_url
+
+
+class CatalogListView(StaffRequiredMixin, TemplateView):
     template_name = "backoffice/catalog_list.html"
+
+    visibility_labels = {"all": _("All"), **CATALOG_VISIBILITY}
+    workflow_labels = {
+        CatalogWorkflow.DATE_RANGE: _("Overnight stay"),
+        CatalogWorkflow.FULL_DAY_SLOT: _("Full day"),
+        CatalogWorkflow.TIMED_SLOT: _("Timed session"),
+        CatalogWorkflow.FLEXIBLE: _("Date to be arranged"),
+    }
+
+    @staticmethod
+    def matching_offers(offers, search, price):
+        if not search:
+            return []
+        can_match_code_part = any(character.isalpha() for character in search)
+        matches = []
+        for offer in offers:
+            item = offer.catalog_item
+            code = item.item_code.casefold()
+            code_matches = code == search or (can_match_code_part and search in code)
+            price_matches = item.currency.upper() == "EUR" and item.unit_price_eur == price
+            name_matches = price is None and search in offer.name.casefold()
+            if code_matches or price_matches or name_matches:
+                matches.append(
+                    {
+                        "offer": offer,
+                        "show_code": code_matches,
+                        "visibility": CATALOG_VISIBILITY[offer.management_visibility],
+                    }
+                )
+        return matches
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        search = self.request.GET.get("q", "").strip()
+        needle = search.casefold()
+        amount = re.fullmatch(r"([0-9]{1,10}(?:[.,][0-9]{1,2})?)(?:\s*€)?", search)
+        price = Decimal(amount[1].replace(",", ".")) if amount else None
+        selected_visibility = self.request.GET.get("visibility", "all")
+        if selected_visibility not in self.visibility_labels:
+            selected_visibility = "all"
+        catalog = list(
+            CatalogType.objects.prefetch_related(
+                Prefetch(
+                    "offers",
+                    queryset=catalog_management_offers(),
+                ),
+            )
+            .exclude(slug=EXTRA_CATALOG_SLUG)
+            .order_by("order", "name")
+        )
+        hotel_sources = catalog_hotel_photo_sources(
+            offer
+            for service in catalog
+            if service.workflow == CatalogWorkflow.DATE_RANGE
+            for offer in service.offers.all()
+        )
+
+        rows = []
+        for service in catalog:
+            offers = list(service.offers.all())
+            matches = self.matching_offers(offers, needle, price)
+            service_matches = price is None and needle in service.name.casefold()
+            if needle and not matches and not service_matches:
+                continue
+            available = [offer for offer in offers if offer.management_visibility != "paused"]
+            visible = [offer for offer in available if offer.management_visibility == "public"]
+            extras = [offer for offer in available if offer.management_visibility == "extra"]
+            visibility = "public" if visible else "extra" if extras else "team"
+            if not service.is_active:
+                visibility = "paused"
+            if selected_visibility != "all" and selected_visibility != visibility:
+                continue
+            selected = visible or extras or available or offers
+            currencies = {offer.catalog_item.currency.upper() for offer in selected}
+            currency = next(iter(currencies)) if len(currencies) == 1 else None
+            prices = [offer.catalog_item.unit_price_eur for offer in selected] if currency else []
+            rows.append(
+                {
+                    "service": service,
+                    "workflow": self.workflow_labels[service.workflow],
+                    "image_url": catalog_management_image(service, offers, hotel_sources),
+                    "price": min(prices, default=None),
+                    "currency": currency,
+                    "price_range": len(set(prices)) > 1,
+                    "offer_count": len(offers),
+                    "matches": matches,
+                    "visibility": self.visibility_labels[visibility],
+                    "is_public": visibility == "public",
+                }
+            )
+
         context.update(
-            {
-                "catalog_types": CatalogType.objects.prefetch_related(
-                    "levels",
-                    "offers__catalog_item",
-                ).order_by("order", "name"),
-                "sync_attention_count": CatalogItem.objects.filter(
-                    sync_status__in=(CatalogSyncStatus.FAILED, CatalogSyncStatus.DIVERGED)
-                ).count(),
-                "pending_sync_count": CatalogItem.objects.filter(
-                    sync_status=CatalogSyncStatus.PENDING,
-                ).count(),
-            }
+            catalog_rows=rows,
+            catalog_query=search,
+            visibility_filters=[
+                {
+                    "value": state,
+                    "label": label,
+                    "selected": state == selected_visibility,
+                    "url": "?" + urlencode({"q": search, "visibility": state}),
+                }
+                for state, label in self.visibility_labels.items()
+            ],
+            selected_visibility=selected_visibility,
+            usable_import_count=usable_imports().count(),
+            sync_attention_count=CatalogItem.objects.filter(
+                sync_status__in=CATALOG_SYNC_ATTENTION_STATUSES
+            ).count(),
+            pending_sync_count=CatalogItem.objects.filter(
+                sync_status=CatalogSyncStatus.PENDING
+            ).count(),
         )
         return context
 
@@ -1258,16 +2244,13 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
     def get_initial(self):
         initial = super().get_initial()
         requested_target = self.request.GET.get("target", "").strip()
-        if requested_target:
-            initial["target"] = requested_target
-        else:
-            first_type = CatalogType.objects.order_by("order", "name", "pk").first()
-            if first_type is not None:
-                initial["target"] = f"type:{first_type.pk}"
+        if not requested_target:
+            return {**initial, "target": ""}
         try:
-            target_type, target_level = resolve_optional_service_target(initial.get("target"))
+            target_type, target_level = resolve_optional_service_target(requested_target)
         except ValidationError:
-            return initial
+            return {**initial, "target": ""}
+        initial["target"] = requested_target
         initial["add_on_ids"] = AddOnAvailability.objects.filter(
             target_type=target_type,
             target_level=target_level,
@@ -1276,6 +2259,13 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
         return initial
 
     def form_valid(self, form):
+        target = form.cleaned_data["target"]
+        baseline = read_selection(
+            self.request.user, self.request.POST.get("baseline", ""), target, baseline=True
+        )
+        if baseline is None:
+            messages.warning(self.request, OUTDATED_SELECTION)
+            return redirect(extras_url(target))
         try:
             result = replace_optional_services(
                 target_type=form.target_type,
@@ -1284,7 +2274,12 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
                     form.cleaned_data["add_on_ids"].values_list("pk", flat=True)
                 ),
                 actor=self.request.user,
+                baseline_ids=set(baseline["added"]),
+                baseline_inherited_ids=set(baseline["inherited"]),
             )
+        except OptionalServiceSelectionChanged:
+            messages.warning(self.request, OUTDATED_SELECTION)
+            return redirect(extras_url(target))
         except InvalidOptionalServiceConfiguration:
             form.add_error(
                 "add_on_ids",
@@ -1303,11 +2298,10 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
             },
         )
         if result.activated or result.deactivated:
-            messages.success(self.request, _("Optional services updated."))
+            messages.success(self.request, _("Extras updated."))
         else:
-            messages.info(self.request, _("There were no optional-service changes to save."))
-        query = urlencode({"target": form.cleaned_data["target"]})
-        return redirect(f"{reverse('backoffice:catalog_optional_services')}?{query}")
+            messages.info(self.request, _("There were no changes to save."))
+        return redirect(extras_url(target))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1322,6 +2316,9 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
             {
                 "target_type": target_type,
                 "target_level": target_level,
+                "unavailable_target": target_type is None
+                and not form.is_bound
+                and bool(self.request.GET.get("target", "").strip()),
                 "available_optional_services": (),
                 "selected_optional_services": (),
                 "inherited_optional_services": (),
@@ -1348,14 +2345,38 @@ class CatalogOptionalServicesView(StaffRequiredMixin, FormView):
 
         offers = optional_service_offers()
         available_offers = offers.exclude(catalog_type=target_type)
+        saved_ids = direct_ids
+        if not form.is_bound:
+            draft = read_selection(
+                self.request.user,
+                self.request.GET.get("draft", ""),
+                target_value,
+            )
+            if draft:
+                added = set(
+                    available_offers.filter(pk__in=draft["added"]).values_list("pk", flat=True)
+                )
+                direct_ids = (saved_ids | added) - set(draft["removed"]) - inherited_ids
         context.update(
             {
+                "discard_extras_url": extras_url(target_value),
+                "baseline_selection": signed_selection(
+                    self.request.user,
+                    target_value,
+                    added=saved_ids,
+                    baseline=True,
+                    inherited=inherited_ids,
+                ),
+                "saved_optional_service_ids": sorted(saved_ids),
                 "selected_optional_services": offers.filter(pk__in=direct_ids),
                 "inherited_optional_services": offers.filter(pk__in=inherited_ids),
                 "available_optional_services": available_offers.exclude(
                     pk__in=direct_ids | inherited_ids
                 ),
-                "selected_service_count": len(direct_ids | inherited_ids),
+                "editable_extras": [
+                    {"offer": offer, "selected": offer.pk in direct_ids}
+                    for offer in available_offers.exclude(pk__in=inherited_ids)
+                ],
             }
         )
         return context
@@ -1367,12 +2388,40 @@ class CatalogTypeDetailView(StaffRequiredMixin, DetailView):
     template_name = "backoffice/catalog_type_detail.html"
 
     def get_queryset(self):
-        return CatalogType.objects.prefetch_related(
-            "levels__offers__catalog_item",
-            "offers__catalog_item",
-            "available_add_ons__add_on__catalog_item",
-            "available_add_ons__target_level",
+        offers = catalog_management_offers()
+        extras = AddOnAvailability.objects.filter(is_active=True).select_related(
+            "add_on__catalog_item",
+            "add_on__catalog_type",
+            "add_on__level",
+            "target_level",
         )
+        return CatalogType.objects.prefetch_related(
+            Prefetch("levels__offers", queryset=offers),
+            Prefetch("offers", queryset=offers),
+            Prefetch("available_add_ons", queryset=extras, to_attr="configured_extras"),
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        service = self.object
+        offers = list(service.offers.all())
+        states = {offer.management_visibility for offer in offers}
+        visibility = next((state for state in ("public", "extra") if state in states), "team")
+        if not service.is_active:
+            visibility = "paused"
+        hotel_sources = (
+            catalog_hotel_photo_sources(offers)
+            if service.workflow == CatalogWorkflow.DATE_RANGE
+            else {}
+        )
+        context.update(
+            workflow=WORKFLOW_LABELS[service.workflow],
+            service_image_url=catalog_management_image(service, offers, hotel_sources),
+            direct_offers=[offer for offer in offers if offer.level_id is None],
+            service_visibility=CATALOG_VISIBILITY[visibility],
+            can_configure_extras=reservable_targets().filter(pk=service.pk).exists(),
+        )
+        return context
 
 
 class CatalogTypeCreateView(StaffRequiredMixin, CreateView):
@@ -1486,15 +2535,18 @@ class CatalogLevelOrderView(StaffRequiredMixin, View):
 
 
 class CatalogOfferFormMixin(StaffRequiredMixin, FormView):
-    form_class = CatalogOfferForm
+    form_class = ManagedCatalogOfferForm
     template_name = "backoffice/catalog_offer_form.html"
+    confirmation_salt = "backoffice.catalog.price-or-plan"
+    confirmation_max_age = 24 * 60 * 60
     offer = None
+    creation_token = None
 
     def dispatch(self, request, *args, **kwargs):
         self.catalog_type = get_object_or_404(CatalogType, pk=kwargs["type_pk"])
         if "pk" in kwargs:
             self.offer = get_object_or_404(
-                CatalogOffer.objects.select_related("catalog_item", "level"),
+                CatalogOffer.objects.select_related("catalog_item", "level", "activity_offering"),
                 pk=kwargs["pk"],
                 catalog_type=self.catalog_type,
             )
@@ -1502,14 +2554,147 @@ class CatalogOfferFormMixin(StaffRequiredMixin, FormView):
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        kwargs.update({"catalog_type": self.catalog_type, "instance": self.offer})
+        kwargs.update(catalog_type=self.catalog_type, instance=copy(self.offer))
         return kwargs
 
     def get_initial(self):
         initial = super().get_initial()
         if not self.offer and self.request.GET.get("level"):
             initial["level"] = self.request.GET["level"]
+        if self.request.method in {"GET", "HEAD"}:
+            initial["edit_confirmation"] = signing.dumps(
+                {
+                    "scope": self._offer_scope(),
+                    "revision": self._offer_revision(),
+                    "creation": None if self.offer else str(uuid4()),
+                },
+                salt=self.confirmation_salt,
+            )
         return initial
+
+    def _offer_scope(self):
+        return [self.request.user.pk, self.catalog_type.pk, getattr(self.offer, "pk", None)]
+
+    def _offer_revision(self):
+        revision = [
+            self.catalog_type.updated_at.isoformat(),
+            self.catalog_type.workflow,
+            self.catalog_type.is_active,
+            self.catalog_type.default_cancellation_notice_hours,
+        ]
+        if self.offer:
+            offer, item = self.offer, self.offer.catalog_item
+            sales_terms = getattr(offer, "activity_offering", None)
+            revision.extend(
+                [
+                    offer.updated_at.isoformat(),
+                    *(
+                        getattr(offer, offer._meta.get_field(field).attname)
+                        for field in ManagedCatalogOfferForm._meta.fields
+                    ),
+                    offer.catalog_item_id,
+                    offer.effective_cancellation_notice_hours,
+                    item.toconline_id,
+                    item.origin,
+                    item.name,
+                    item.description,
+                    item.toconline_type,
+                    item.unit_price_eur,
+                    item.tax_code,
+                    item.currency,
+                    item.is_public,
+                    item.is_active,
+                    item.is_configured,
+                    (
+                        (
+                            sales_terms.updated_at.isoformat(),
+                            sales_terms.mode,
+                            sales_terms.included_sessions,
+                            sales_terms.sessions_per_week,
+                            sales_terms.validity_days,
+                            sales_terms.billing_frequency,
+                            sales_terms.cancellation_notice_hours,
+                            sales_terms.is_published,
+                        )
+                        if sales_terms
+                        else None
+                    ),
+                ]
+            )
+        return salted_hmac(
+            self.confirmation_salt, json.dumps(revision, default=str), algorithm="sha256"
+        ).hexdigest()
+
+    def post(self, request, *args, **kwargs):
+        token = request.POST.get("edit_confirmation", "")
+        try:
+            if not token or len(token) > 2048:
+                raise ValueError
+            confirmation = signing.loads(
+                token,
+                salt=self.confirmation_salt,
+                max_age=self.confirmation_max_age,
+            )
+            if confirmation["scope"] != self._offer_scope():
+                raise ValueError
+            if not self.offer:
+                self.creation_token = UUID(confirmation["creation"])
+        except (signing.BadSignature, KeyError, TypeError, ValueError):
+            return self._offer_conflict(_("Open the latest form before saving this price or plan."))
+
+        with transaction.atomic():
+            self.catalog_type = get_object_or_404(
+                CatalogType.objects.select_for_update(), pk=self.catalog_type.pk
+            )
+            if self.offer:
+                self._lock_offer()
+            else:
+                created_offer = CatalogOffer.objects.filter(
+                    catalog_type=self.catalog_type,
+                    creation_token=self.creation_token,
+                    created_by=request.user,
+                ).first()
+                if created_offer:
+                    messages.info(request, _("This form has already created a price or plan."))
+                    return redirect(
+                        "backoffice:catalog_offer_edit",
+                        type_pk=self.catalog_type.pk,
+                        pk=created_offer.pk,
+                    )
+
+            if confirmation.get("revision") != self._offer_revision():
+                return self._offer_conflict(
+                    _(
+                        "This price or plan changed while you were editing. "
+                        "Open the latest version and apply your changes there."
+                    )
+                )
+            return super().post(request, *args, **kwargs)
+
+    def _lock_offer(self):
+        # Activity checkout locks the sales terms before the offer and its fiscal item.
+        sales_terms = (
+            ServiceOffering.objects.select_for_update()
+            .filter(catalog_offer_id=self.offer.pk)
+            .first()
+        )
+        self.offer = get_object_or_404(
+            CatalogOffer.objects.select_for_update(),
+            pk=self.offer.pk,
+            catalog_type=self.catalog_type,
+        )
+        self.offer.catalog_item = CatalogItem.objects.select_for_update().get(
+            pk=self.offer.catalog_item_id
+        )
+        if sales_terms:
+            self.offer.activity_offering = sales_terms
+
+    def _offer_conflict(self, message):
+        form = self.get_form()
+        form.add_error(None, message)
+        return self.render_to_response(
+            self.get_context_data(form=form, reload_form_url=self.request.path), status=409
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1525,16 +2710,22 @@ class CatalogOfferFormMixin(StaffRequiredMixin, FormView):
         return context
 
     def form_valid(self, form):
-        offer = form.save()
-        if offer.created_by_id is None:
-            offer.created_by = self.request.user
-            offer.save(update_fields=("created_by", "updated_at"))
-        messages.success(
-            self.request,
-            _("Price or plan updated and queued for TOConline synchronization.")
-            if self.offer
-            else _("Price or plan created and queued for TOConline synchronization."),
-        )
+        if form.instance.created_by_id is None:
+            form.instance.created_by = self.request.user
+        if self.creation_token:
+            form.instance.creation_token = self.creation_token
+        try:
+            offer = form.save()
+        except ValidationError as exc:
+            form.add_error(None, " ".join(exc.messages))
+            return self.form_invalid(form)
+        if not self.offer:
+            feedback = _("Price or plan created and queued for TOConline synchronization.")
+        elif offer.catalog_item.sync_status == CatalogSyncStatus.PENDING:
+            feedback = _("Price or plan updated and queued for TOConline synchronization.")
+        else:
+            feedback = _("Price or plan updated.")
+        messages.success(self.request, feedback)
         return redirect("backoffice:catalog_type_detail", pk=self.catalog_type.pk)
 
 
@@ -1552,9 +2743,14 @@ class CatalogProjectionListView(StaffRequiredMixin, ListView):
     paginate_by = 40
 
     def get_queryset(self):
-        queryset = CatalogItem.objects.select_related("catalog_offer").order_by(
-            "family_name", "name", "id"
+        queryset = CatalogItem.objects.select_related("catalog_offer").annotate(
+            can_link=Exists(usable_imports(CatalogItem.objects.filter(pk=OuterRef("pk")))),
         )
+        state = self.request.GET.get("state")
+        if state == "available":
+            queryset = queryset.filter(can_link=True)
+        elif state == "attention":
+            queryset = queryset.filter(sync_status__in=CATALOG_SYNC_ATTENTION_STATUSES)
         query = self.request.GET.get("q", "").strip()
         if query:
             queryset = queryset.filter(
@@ -1562,11 +2758,13 @@ class CatalogProjectionListView(StaffRequiredMixin, ListView):
                 | Q(item_code__icontains=query)
                 | Q(toconline_id__icontains=query)
             )
-        return queryset
+        return queryset.order_by("family_name", "name", "id")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["query"] = self.request.GET.get("q", "").strip()
+        state = self.request.GET.get("state")
+        context["projection_state"] = state if state in {"available", "attention"} else ""
         return context
 
 
@@ -1599,6 +2797,25 @@ class CatalogSyncView(StaffRequiredMixin, View):
         return redirect("backoffice:catalog")
 
 
+def _participant_anchor(reservation):
+    return f"participant-{reservation.pk}"
+
+
+def _roster_notice_tag(session_id, anchor):
+    return f"activity-session-{session_id}-{anchor}"
+
+
+def _roster_message_tag(return_url, reservation):
+    destination = urlsplit(return_url)
+    roster = reverse("backoffice:activity_session_detail", args=(reservation.session_id,))
+    if destination.path == roster and destination.fragment in (
+        _participant_anchor(reservation),
+        "participants",
+    ):
+        return _roster_notice_tag(reservation.session_id, destination.fragment)
+    return ""
+
+
 class ActivityReservationStatusView(StaffRequiredMixin, View):
     allowed_statuses = {
         ReservationStatus.ATTENDED,
@@ -1608,12 +2825,24 @@ class ActivityReservationStatusView(StaffRequiredMixin, View):
 
     def post(self, request, pk):
         reservation = get_object_or_404(ActivityReservation, pk=pk)
+        return_url = _safe_return_url(
+            request, request.POST.get("next"), fallback=reverse("backoffice:activities_dashboard")
+        )
+        message_tag = _roster_message_tag(return_url, reservation)
         status = request.POST.get("status")
         if status not in self.allowed_statuses or reservation.status in {
             ReservationStatus.CANCELLED,
             ReservationStatus.LATE_CANCELLED,
         }:
-            messages.error(request, _("That reservation status change is not allowed."))
+            if message_tag and reservation.status in (
+                ReservationStatus.CANCELLED,
+                ReservationStatus.LATE_CANCELLED,
+            ):
+                return_url = urlsplit(return_url)._replace(fragment="participants").geturl()
+                message_tag = _roster_notice_tag(reservation.session_id, "participants")
+            messages.error(
+                request, _("That reservation status change is not allowed."), extra_tags=message_tag
+            )
         else:
             try:
                 set_reservation_attendance(
@@ -1622,16 +2851,10 @@ class ActivityReservationStatusView(StaffRequiredMixin, View):
                     actor=request.user,
                 )
             except ActivityReservationError as exc:
-                messages.error(request, exc.messages[0])
+                messages.error(request, exc.messages[0], extra_tags=message_tag)
             else:
-                messages.success(request, _("Reservation status updated."))
-        return redirect(
-            _safe_return_url(
-                request,
-                request.POST.get("next"),
-                fallback=reverse("backoffice:activities_dashboard"),
-            )
-        )
+                messages.success(request, _("Reservation status updated."), extra_tags=message_tag)
+        return redirect(return_url)
 
 
 class ActivityReservationCancelView(StaffRequiredMixin, View):
@@ -1681,15 +2904,16 @@ class ActivityReservationCancelView(StaffRequiredMixin, View):
                     "return_url": return_url,
                 },
             )
+        message_tag = _roster_message_tag(return_url, reservation)
         if credit_returned:
-            messages.success(request, _("Reservation cancelled and the use was returned."))
+            success_message = _("Reservation cancelled and the use was returned.")
         elif cancelled.status == ReservationStatus.LATE_CANCELLED:
-            messages.success(
-                request,
-                _("Reservation cancelled after the deadline without returning the use."),
+            success_message = _(
+                "Reservation cancelled after the deadline without returning the use."
             )
         else:
-            messages.success(request, _("Reservation cancelled."))
+            success_message = _("Reservation cancelled.")
+        messages.success(request, success_message, extra_tags=message_tag)
         return redirect(return_url)
 
     @staticmethod
@@ -1716,75 +2940,126 @@ class ActivityReservationCancelView(StaffRequiredMixin, View):
 class DashboardView(StaffRequiredMixin, TemplateView):
     template_name = "backoffice/dashboard.html"
 
+    MOVEMENT_GROUPS = (
+        ("arrivals", _("Arrivals today"), _("No arrivals expected today.")),
+        ("staying", _("Stays in progress"), _("No stays carried over from a previous day.")),
+        ("departures", _("Departures today"), _("No departures expected today.")),
+        ("care", _("Care today"), _("No care notes for today's stays.")),
+    )
+    VIEWS = ("today", "upcoming", "all", *(key for key, _title, _empty in MOVEMENT_GROUPS))
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         today = timezone.localdate()
         form = BookingStayFilterForm(self.request.GET or None)
-        filters = form.cleaned_data if form.is_valid() else {}
-        stays = filtered_booking_stays(filters)
+        requested_view = self.request.GET.get("view")
+        has_search_filters = any(self.request.GET.get(name) for name in (*form.fields, "page"))
+        view = (
+            requested_view
+            if requested_view in self.VIEWS
+            else ("all" if has_search_filters else "today")
+        )
+        groups = hotel_movement_groups(today) if view not in ("all", "upcoming") else {}
+        filters = form.cleaned_data if view == "all" and form.is_valid() else {}
+        if view == "all":
+            stays = filtered_booking_stays(filters)
+        elif view == "upcoming":
+            stays = upcoming_hotel_movements(today)
+        else:
+            stays = groups.get(view, ())
         paginator = Paginator(stays, 25)
         page_obj = paginator.get_page(self.request.GET.get("page"))
-
-        active = operational_stays(today)
-        checkins = BookingStay.objects.filter(
-            booking__status__in=hotel_models.CONFIRMED_BOOKING_STATUSES,
-            start_date=today,
-        )
-        checkouts = BookingStay.objects.filter(
-            booking__status__in=hotel_models.CONFIRMED_BOOKING_STATUSES,
-            end_date=today,
-        )
-        medication_count = active.exclude(pet__medication="").count()
-        payment_attention_count = hotel_models.PaymentAttempt.objects.filter(
-            status__in=(
-                hotel_models.PaymentStatus.FAILED,
-                hotel_models.PaymentStatus.EXPIRED,
-                hotel_models.PaymentStatus.REFUND_FAILED,
-                hotel_models.PaymentStatus.DISPUTED,
-            )
+        payment_attention_count = movement_queryset(
+            {"type": "hotel", "state": "attention"}, timezone.now()
         ).count()
-        document_attention_count = hotel_models.Booking.objects.filter(
-            document_status=hotel_models.BookingDocumentStatus.FAILED,
+        document_attention_bookings = list(
+            hotel_document_errors_without_movement()
+            .annotate(total=Window(Count("pk")))
+            .order_by("pk")
+            .values("pk", "total")[:3]
+        )
+        catalog_sync_attention_count = CatalogItem.objects.filter(
+            sync_status__in=CATALOG_SYNC_ATTENTION_STATUSES
         ).count()
-        integration_attention_count = (
-            CatalogItem.objects.filter(
-                sync_status__in=(CatalogSyncStatus.FAILED, CatalogSyncStatus.DIVERGED)
-            ).count()
-            + CustomerProfile.objects.filter(
-                toconline_sync_status=CustomerSyncStatus.FAILED
-            ).count()
-            + ServiceEntitlement.objects.filter(
+        customer_sync_attention_count = (
+            get_user_model().objects.filter(CUSTOMER_SYNC_FAILURE).count()
+        )
+        activity_document_attention_count = (
+            ServiceEntitlement.objects.filter(
                 document_status=hotel_models.BookingDocumentStatus.FAILED
             ).count()
             + SubscriptionCycle.objects.filter(
                 document_status=hotel_models.BookingDocumentStatus.FAILED
             ).count()
         )
-        stats = {
-            "checkins_count": checkins.count(),
-            "checkouts_count": checkouts.count(),
-            "active_count": active.count(),
-            "medication_count": medication_count,
-        }
+        document_attention_count = (
+            document_attention_bookings[0]["total"] if document_attention_bookings else 0
+        )
+        results_anchor = "#stay-results-title" if view == "all" else "#hotel-results"
+        movement_groups = [
+            {
+                "key": key,
+                "title": title,
+                "empty": empty,
+                "count": len(group),
+                "preview": group[:3],
+                "url": reverse("backoffice:dashboard", query={"view": key}),
+            }
+            for key, title, empty in self.MOVEMENT_GROUPS
+            if (group := groups.get(key)) is not None
+        ]
+        advanced_stay_filters = any(
+            field.value() and (field.name != "date_mode" or field.value() != "overlap")
+            for field in form
+            if field.name != "q"
+        )
 
         context.update(
             {
                 "filter_form": form,
-                "checkins": checkins,
-                "checkouts": checkouts,
-                "active_stays": active,
+                "advanced_stay_filters": advanced_stay_filters,
+                "hotel_view": view,
+                "hotel_return_url": self.request.get_full_path() + results_anchor,
+                "hotel_attention_count": (
+                    payment_attention_count
+                    + document_attention_count
+                    + catalog_sync_attention_count
+                    + customer_sync_attention_count
+                    + activity_document_attention_count
+                ),
+                "movement_groups": movement_groups,
+                "selected_movement_group": next(
+                    (group for group in movement_groups if group["key"] == view), None
+                ),
+                "upcoming_last_day": today + timedelta(days=7),
                 "stays": page_obj.object_list,
                 "page_obj": page_obj,
                 "paginator": paginator,
                 "is_paginated": page_obj.has_other_pages(),
-                "stats": stats,
                 "payment_attention_count": payment_attention_count,
+                "document_attention_bookings": document_attention_bookings,
                 "document_attention_count": document_attention_count,
-                "integration_attention_count": integration_attention_count,
+                "catalog_sync_attention_count": catalog_sync_attention_count,
+                "customer_sync_attention_count": customer_sync_attention_count,
+                "activity_document_attention_count": activity_document_attention_count,
                 "today": today,
             }
         )
         return context
+
+
+def active_customer_dogs():
+    return (
+        Pet.objects.filter(
+            deleted_at__isnull=True,
+        )
+        .filter(
+            Q(species__name__iexact="Dog")
+            | Q(species__name_en__iexact="Dog")
+            | Q(species__name_pt__iexact="Cão"),
+        )
+        .order_by("name", "pk")
+    )
 
 
 class UsersListView(StaffRequiredMixin, ListView):
@@ -1793,27 +3068,52 @@ class UsersListView(StaffRequiredMixin, ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        User = get_user_model()
-        queryset = User.objects.select_related("customer_profile").filter(is_staff=False)
+        queryset = (
+            get_user_model()
+            .objects.select_related("customer_profile")
+            .filter(
+                is_staff=False,
+            )
+            .prefetch_related(
+                Prefetch(
+                    "customer_profile__pets",
+                    queryset=active_customer_dogs(),
+                    to_attr="active_dogs",
+                )
+            )
+        )
         self.filter_form = CustomerListFilterForm(self.request.GET or None)
         if self.filter_form.is_valid():
             filters = self.filter_form.cleaned_data
-            if filters.get("q"):
-                query = filters["q"]
-                queryset = queryset.filter(
-                    Q(first_name__icontains=query)
-                    | Q(last_name__icontains=query)
+            query = " ".join(filters["q"].split())
+            if query:
+                named_dog = active_customer_dogs().filter(
+                    owner__user_id=OuterRef("pk"),
+                    name__icontains=query,
+                )
+                queryset = queryset.alias(
+                    full_name=Concat("first_name", Value(" "), "last_name"),
+                ).filter(
+                    Q(full_name__icontains=query)
                     | Q(username__icontains=query)
                     | Q(email__icontains=query)
                     | Q(customer_profile__billing_phone__icontains=query)
                     | Q(customer_profile__tax_number__icontains=query)
+                    | Q(Exists(named_dog))
                 )
-            if filters.get("status") == "active":
-                queryset = queryset.filter(is_active=True)
-            elif filters.get("status") == "inactive":
+            if filters["status"] == "active":
+                queryset = queryset.filter(is_active=True).exclude(
+                    password__startswith=UNUSABLE_PASSWORD_PREFIX,
+                )
+            elif filters["status"] == "inactive":
                 queryset = queryset.filter(is_active=False)
-            elif filters.get("status") == "invited":
-                queryset = queryset.filter(password__startswith="!")
+            elif filters["status"] == "invited":
+                queryset = queryset.filter(
+                    is_active=True,
+                    password__startswith=UNUSABLE_PASSWORD_PREFIX,
+                )
+            elif filters["status"] == "sync_failed":
+                queryset = queryset.filter(CUSTOMER_SYNC_FAILURE)
         return queryset.order_by("first_name", "last_name", "username")
 
     def get_context_data(self, **kwargs):
@@ -1827,7 +3127,11 @@ class UserCreateView(StaffRequiredMixin, FormView):
     form_class = CustomerInvitationForm
 
     def form_valid(self, form):
-        user = form.save()
+        try:
+            user = form.save()
+        except ValidationError as exc:
+            form.add_error("email", exc)
+            return self.form_invalid(form)
         try:
             send_customer_invitation(user)
         except Exception:
@@ -1867,14 +3171,17 @@ class UserDetailMixin(LoginRequiredMixin, UserPassesTestMixin):
         return self.request.user.is_staff or self.request.user.pk == user_pk
 
     def get_queryset(self):
-        User = get_user_model()
-        return User.objects.select_related("customer_profile")
+        current = self.request.user
+        queryset = get_user_model().objects.select_related("customer_profile")
+        if current.is_staff:
+            return queryset.filter(Q(is_staff=False) | Q(pk=current.pk))
+        return queryset.filter(pk=current.pk)
 
     def get_object(self, queryset=None):
-        User = get_user_model()
+        if queryset is None:
+            queryset = self.get_queryset()
         user_pk = self.kwargs.get("pk", self.request.user.pk)
-
-        return User.objects.select_related("customer_profile").get(pk=user_pk)
+        return get_object_or_404(queryset, pk=user_pk)
 
 
 class UserDetailView(UserDetailMixin, DetailView):
@@ -1884,17 +3191,29 @@ class UserDetailView(UserDetailMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.object
+        directory = reverse("backoffice:users_list")
+        destination = self.request.GET.get("next", "")
+        label = operation_return_label(destination) if self.request.user.is_staff else None
+        previous = destination if label else directory
+        context["customer_return_url"] = previous
+        context["customer_return_label"] = label or _("Customers and dogs")
         bookings_qs = (
             hotel_models.Booking.objects.filter(customer__user=user)
-            .prefetch_related("stays")
+            .prefetch_related("stays__pet")
             .order_by("-created_at")
         )
 
         paginator = Paginator(bookings_qs, 10)
         page_number = self.request.GET.get("page")
         bookings_page = paginator.get_page(page_number)
+        profile_query = {"next": previous}
+        if bookings_page.number > 1:
+            profile_query["page"] = bookings_page.number
+        context["customer_profile_url"] = reverse(
+            "backoffice:user_detail", args=(user.pk,), query=profile_query
+        )
 
-        user_pets = Pet.objects.select_related("species").filter(owner__user=user).order_by("name")
+        user_pets = active_customer_dogs().select_related("species").filter(owner__user=user)
         activity_entitlements = (
             ServiceEntitlement.objects.filter(customer__user=user)
             .select_related(
@@ -1921,9 +3240,23 @@ class UserDetailView(UserDetailMixin, DetailView):
                 "is_paginated": bookings_page.has_other_pages(),
                 "user_pets": user_pets,
                 "activity_entitlements": activity_entitlements,
-                "current_date": timezone.now().date(),
+                "current_date": timezone.localdate(timezone=timezone.get_default_timezone()),
             }
         )
+        return context
+
+
+class CustomerDocumentsView(UserDetailMixin, DetailView):
+    template_name = "backoffice/customer_documents.html"
+    context_object_name = "user_obj"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        detail = reverse("backoffice:user_detail", args=(self.object.pk,))
+        previous = self.request.GET.get("next", "")
+        context["customer_detail_url"] = previous if is_profile_return(previous, detail) else detail
+        profile = getattr(self.object, "customer_profile", None)
+        context["documents"] = customer_documents(profile) if profile else []
         return context
 
 
@@ -1931,11 +3264,27 @@ class UserUpdateView(UserDetailMixin, UpdateView):
     template_name = "backoffice/user_form.html"
     form_class = UserChangeForm
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["return_url"] = self.get_success_url()
+        return context
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except ValidationError as exc:
+            form.add_error("email", exc)
+            return self.form_invalid(form)
+
     def get_success_url(self):
+        destination = self.request.GET.get("next") or self.request.POST.get("next") or ""
+        profile = reverse("backoffice:user_detail", args=(self.object.pk,))
+        if self.request.user.is_staff:
+            return destination if is_profile_return(destination, profile) else profile
         return _safe_return_url(
             self.request,
-            self.request.GET.get("next") or self.request.POST.get("next"),
-            fallback=reverse("backoffice:user_detail", kwargs={"pk": self.object.pk}),
+            destination,
+            fallback=profile,
         )
 
 
@@ -1979,6 +3328,16 @@ class LegalDocumentListView(StaffRequiredMixin, ListView):
     queryset = LegalDocument.objects.filter(deleted_at__isnull=True).all()
     context_object_name = "legal_documents"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        publications = legal_publications()
+        context.update(
+            legal_publications=publications,
+            current_document_ids={item.current.pk for item in publications if item.current},
+            legal_effective_date=timezone.localdate(timezone=timezone.get_default_timezone()),
+        )
+        return context
+
 
 class LegalDocumentCreateOrUpdateView(StaffRequiredMixin, TemplateView):
     template_name = "backoffice/legaldocument_form.html"
@@ -1986,7 +3345,15 @@ class LegalDocumentCreateOrUpdateView(StaffRequiredMixin, TemplateView):
 
     def get(self, request, pk=None):
         document = self._get_document(pk)
-        return render(request, self.template_name, self._build_context(document=document))
+        doc_type = request.GET.get("type")
+        initial = (
+            {"doc_type": doc_type}
+            if document is None and doc_type in LegalDocument.DocumentType.values
+            else None
+        )
+        return render(
+            request, self.template_name, self._build_context(document=document, initial=initial)
+        )
 
     def post(self, request, pk=None):
         document = self._get_document(pk)
@@ -2060,8 +3427,8 @@ class LegalDocumentCreateOrUpdateView(StaffRequiredMixin, TemplateView):
                 active_clause_order += 1
 
     @staticmethod
-    def _build_context(*, document, data=None):
-        doc_form = LegalDocumentForm(data, instance=document)
+    def _build_context(*, document, data=None, initial=None):
+        doc_form = LegalDocumentForm(data, instance=document, initial=initial)
         section_formset_class = create_section_formset()
         clause_formset_class = create_lineitem_formset()
         section_formset = section_formset_class(
@@ -2112,10 +3479,47 @@ class ContactRequestListView(StaffRequiredMixin, ListView):
     template_name = "backoffice/contactrequest_list.html"
     paginate_by = 10
 
+    def get_queryset(self):
+        requests = (
+            super()
+            .get_queryset()
+            .select_related("subject")
+            .annotate(
+                has_been_read=Case(When(read_at__isnull=True, then=Value(0)), default=Value(1))
+            )
+        )
+        self.filter_form = ContactRequestFilterForm(self.request.GET or None)
+        if self.filter_form.is_valid():
+            filters = self.filter_form.cleaned_data
+            if query := filters["q"]:
+                requests = requests.filter(
+                    Q(name__icontains=query)
+                    | Q(email__icontains=query)
+                    | Q(phone__icontains=query)
+                    | Q(message__icontains=query)
+                )
+            if filters["status"]:
+                requests = requests.filter(read_at__isnull=filters["status"] == "unread")
+            if filters["subject"]:
+                requests = requests.filter(subject=filters["subject"])
+        return requests.order_by("has_been_read", "-created_at", "-pk")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filter_form"] = self.filter_form
+        context["filtered"] = any(self.request.GET.get(name) for name in ("q", "status", "subject"))
+        parameters = self.request.GET.copy()
+        parameters.pop("page", None)
+        context["return_url"] = reverse("backoffice:contacts_requests", query=parameters)
+        return context
+
 
 class ContactRequestMarkReadView(StaffRequiredMixin, View):
     def post(self, request):
-        ids = request.POST.getlist("selected_requests")
+        # A row action applies to that request even when other rows are selected.
+        selected = request.POST.get("request_id")
+        ids = [selected] if selected else request.POST.getlist("selected_requests")
+        ids = [value for value in ids if value.isascii() and value.isdecimal() and len(value) < 19]
 
         if ids:
             updated = ContactRequest.objects.filter(id__in=ids, read_at__isnull=True)
@@ -2127,20 +3531,14 @@ class ContactRequestMarkReadView(StaffRequiredMixin, View):
         else:
             messages.warning(request, _("No requests selected."))
 
-        return redirect("backoffice:contacts_requests")
+        directory = reverse("backoffice:contacts_requests")
+        destination = _safe_return_url(request, request.POST.get("next"), fallback=directory)
+        return redirect(destination if urlsplit(destination).path == directory else directory)
 
 
 class UserToggleActiveView(StaffRequiredMixin, View):
     def post(self, request, pk):
-        if not request.user.is_authenticated or not request.user.is_staff:
-            messages.error(request, _("Unauthorized"))
-            return redirect("backoffice:dashboard")
-
-        User = get_user_model()
-        target = User.objects.filter(pk=pk).first()
-        if not target:
-            messages.error(request, _("User not found"))
-            return redirect("backoffice:users_list")
+        target = get_object_or_404(get_user_model(), pk=pk, is_staff=False)
 
         target.is_active = not target.is_active
         target.save(update_fields=["is_active"])
@@ -2206,3 +3604,11 @@ def _safe_return_url(request, *candidates, fallback):
         ):
             return candidate
     return fallback
+
+
+def _operations_return_url(request, default_route):
+    return _operations_next_url(request) or reverse(default_route)
+
+
+def _operations_next_url(request):
+    return _safe_return_url(request, request.POST.get("next"), request.GET.get("next"), fallback="")

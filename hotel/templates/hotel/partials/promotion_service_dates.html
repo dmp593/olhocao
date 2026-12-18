@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if starts_on and ends_on %}
+  <p class="mt-2 text-sm">{% blocktranslate with first_night=starts_on|date:"DATE_FORMAT" last_night=ends_on|date:"DATE_FORMAT" %}Eligible nights for the promotion run from {{ first_night }} to {{ last_night }}, inclusive.{% endblocktranslate %}</p>
+{% elif starts_on %}
+  <p class="mt-2 text-sm">{% blocktranslate with first_night=starts_on|date:"DATE_FORMAT" %}The first eligible night for the promotion is {{ first_night }}.{% endblocktranslate %}</p>
+{% elif ends_on %}
+  <p class="mt-2 text-sm">{% blocktranslate with last_night=ends_on|date:"DATE_FORMAT" %}The last eligible night for the promotion is {{ last_night }}.{% endblocktranslate %}</p>
+{% endif %}

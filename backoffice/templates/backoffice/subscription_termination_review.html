@@ -1,0 +1,29 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Confirm immediate termination" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  {% url 'backoffice:subscription_detail' entitlement.pk as subscription_url %}
+  {% include "ui/page_header.html" with title=_("Confirm immediate termination") subtitle=entitlement.pet.name only %}
+  <section class="ui-card space-y-4" aria-labelledby="termination-sessions">
+    <h2 class="text-xl font-bold text-primary-950" id="termination-sessions">{% trans "Affected reservations" %}</h2>
+    <p>{% trans "Future reservations will be cancelled when Easypay confirms termination. Sessions already started will stay in the history." %}</p>
+    <ul class="space-y-2">
+      {% for reservation in reservations %}
+        <li class="rounded-xl border border-primary-100 p-3">{{ reservation.session.title }} · {{ reservation.session.starts_at|date:"DATETIME_FORMAT" }}</li>
+      {% empty %}
+        <li>{% trans "There are no future reservations on this subscription." %}</li>
+      {% endfor %}
+    </ul>
+    <p>{% trans "Review separately purchased extras with the customer. Termination leaves those purchases and refunds unchanged." %}</p>
+    <form method="post" action="{% url 'backoffice:subscription_action' entitlement.pk %}" class="flex flex-wrap gap-3">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="terminate">
+      <input type="hidden" name="reason" value="{{ reason }}">
+      <input type="hidden" name="termination_review" value="{{ termination_review }}">
+      <a class="ui-btn ui-btn-secondary" href="{{ subscription_url }}">{% trans "Back to subscription" %}</a>
+      <button class="ui-btn ui-btn-danger" type="submit">{% trans "Terminate immediately" %}</button>
+    </form>
+  </section>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "activities/purchase.html" %}
+
+{% block portal_content %}
+  {% include "demo/payment_notice.html" with width_class="max-w-2xl" %}
+  {{ block.super }}
+{% endblock %}

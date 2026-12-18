@@ -2,64 +2,99 @@
 {% load static %}
 {% load i18n %}
 {% load custom_filters %}
-{% load product_filters %}
+{% load product_filters hotel_photos %}
+
+{% block title %}{% trans "Book a stay" %} · Olhó Cão{% endblock %}
 
 {% block booking_content %}
-<section class="relative py-8 sm:py-12">
-    <div class="container mx-auto px-4 relative z-10">
-        {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Book a stay") subtitle=_("Choose the accommodation, dogs and dates for this stay.") %}
+        {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Book a stay") only %}
 
-        <form method="post" class="max-w-4xl mx-auto">
+        {% if form.errors %}
+        <div class="mb-6">
+              <div class="ui-alert ui-alert-danger" role="alert" tabindex="-1" data-error-focus>
+                <p class="font-bold">{% trans "Please correct the following errors" %}</p>
+                {% if form.non_field_errors %}<div class="mt-1">{{ form.non_field_errors }}</div>{% endif %}
+                <ul class="mt-1 space-y-1">
+                  {% for field in form %}{% for error in field.errors %}
+                    <li>
+                      {% if field.name == 'offer_id' and stays and pets %}<a class="font-semibold underline" href="#stay-{{ stays.0.pk }}">{{ field.label }}</a>{% elif field.name == 'pet_ids' and pets %}<a class="font-semibold underline" href="#pet-{{ pets.0.pk }}">{{ field.label }}</a>{% elif field.name == 'start_date' and pets %}<a class="font-semibold underline" href="#start_date">{{ field.label }}</a>{% elif field.name == 'end_date' and pets %}<a class="font-semibold underline" href="#end_date">{{ field.label }}</a>{% elif field.is_hidden %}{% trans "Booking" %}{% else %}{{ field.label }}{% endif %}: {{ error }}
+                    </li>
+                  {% endfor %}{% endfor %}
+                </ul>
+              </div>
+        </div>
+        {% endif %}
+
+        {% if not pets %}
+          <div>
+            {% if no_pet_stays %}<div class="ui-alert ui-alert-warning mb-6"><p>{% trans "Add a dog before continuing with the booking." %}</p></div>{% endif %}
+            {% if selected_stay %}
+              <p class="mb-4 text-center"><a class="ui-link" href="{% url 'hotel:booking_stay' %}?choose=1">{% trans "Choose another accommodation" %}</a></p>
+            {% elif no_pet_stays %}
+              <h2 class="mb-4 text-xl font-bold text-primary-800">{% trans "Accommodation" %}</h2>
+            {% endif %}
+            <div class="{% if selected_stay %}mx-auto max-w-md{% else %}grid gap-4 md:grid-cols-2 lg:grid-cols-3{% endif %}">
+              {% for stay in no_pet_stays %}
+                <article class="ui-card flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]">
+                  <h3 class="font-bold text-primary-950">{{ stay.name }}</h3>
+                  <p class="font-bold">{{ stay.catalog_item.unit_price_eur|floatformat:2 }} {% if stay.catalog_item.currency == "EUR" %}€{% else %}{{ stay.catalog_item.currency }}{% endif %} <span class="text-sm font-normal">{% trans "per night per dog" %}</span></p>
+                  <a class="ui-btn ui-btn-primary mt-auto" href="{% url 'pets:create' %}?return=hotel&amp;offer={{ stay.pk }}{% if request.user.is_staff and request.session.assisted_customer_id %}&amp;owner={{ request.session.assisted_customer_id }}{% endif %}">{% trans "Add dog" %}<span class="sr-only"> — {{ stay.name }}</span></a>
+                </article>
+              {% empty %}
+                <p class="ui-empty">{% trans "Accommodation options are being updated." %}</p>
+              {% endfor %}
+            </div>
+          </div>
+        {% else %}
+        <form method="post" data-bound="{% if form.is_bound %}true{% else %}false{% endif %}">
             {% csrf_token %}
+            {{ form.intent_token }}
             
             {% include "ui/booking_steps.html" with current_step=1 only %}
+            {% if form.intent_consumed %}<a class="ui-btn ui-btn-secondary mt-4" href="{% url 'hotel:booking_stay' %}">{% trans "Start a new booking" %}</a>{% endif %}
 
             <!-- Stay Selection -->
-            <div class="ui-card mb-8">
-                <h2 class="text-2xl font-bold text-primary-800 mb-6 flex items-center">
-                    {% include "icons/pet_hotel.html" with class="w-6 h-6 mr-2 text-accent-500" %}
-                    {% trans "Select Accommodation" %}
+            <section class="ui-card mb-5" aria-labelledby="booking-accommodation-title">
+                <h2 id="booking-accommodation-title" class="mb-4 text-xl font-bold text-primary-950">
+                    {% trans "Accommodation" %}
                 </h2>
                 
-                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-labelledby="booking-accommodation-title">
                     {% for stay in stays %}
-                    <div class="relative">
-                        <input type="radio" name="offer_id" id="stay-{{ stay.id }}" value="{{ stay.id }}" class="ui-checkbox absolute start-4 top-5 z-10" {% if forloop.first %}checked{% endif %}>
-                        <label for="stay-{{ stay.id }}" 
-                               class="ui-choice-card">
-                            <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2 ps-7">
-                                <strong class="text-lg text-primary-800">{{ stay.name }}</strong>
-                                <span class="bg-accent-100 text-accent-800 text-lg font-bold px-3 py-1 rounded-full">
-                                    {{ stay.catalog_item.unit_price_eur|floatformat:2 }} {{ stay.catalog_item.currency }}
-                                </span>
-                            </div>
-                            <img src="{{ stay.image_url }}" alt="{{ stay.image_alt|default:stay.name }}" loading="lazy" class="w-full h-40 object-cover rounded-lg">
-                            <p class="mt-2 text-sm text-primary-600">{% trans "Per day" %}</p>
-                        </label>
+                    <div class="relative flex min-w-0 flex-wrap items-center gap-3 rounded-xl border-2 border-primary-200 p-3 [overflow-wrap:anywhere] has-checked:border-[var(--ui-highlight-border)] has-checked:bg-[var(--ui-highlight)]" data-hotel-stay-option>
+                        <div class="relative min-w-0 flex-1 basis-32">
+                            <input type="radio" name="offer_id" id="stay-{{ stay.id }}" value="{{ stay.id }}" class="ui-checkbox absolute start-0 top-1" {% with selected=form.offer_id.value|stringformat:"s" stay_id=stay.id|stringformat:"s" %}{% if selected == stay_id or not form.is_bound and not form.offer_id.value and forloop.first %}checked{% endif %}{% endwith %}>
+                            <label for="stay-{{ stay.id }}" class="block cursor-pointer ps-7">
+                                <strong class="block font-bold text-primary-950">{{ stay.name }}</strong>
+                                <span class="mt-1 block text-sm text-primary-600"><strong class="text-primary-950">{{ stay.catalog_item.unit_price_eur|floatformat:2 }} {% if stay.catalog_item.currency == "EUR" %}€{% else %}{{ stay.catalog_item.currency }}{% endif %}</strong> {% trans "per night per dog" %}</span>
+                            </label>
+                        </div>
+                        {% with photo=stay|hotel_offer_photo %}{% if photo %}
+                          <a class="hotel-public-stay-photo w-24 max-w-full shrink-0" href="{{ photo }}" data-hotel-photo data-caption="{{ stay.image_alt|default:stay.name }}" aria-label="{% trans 'Select a photo to see it in full.' %} {{ stay.name }}"><img src="{{ photo }}" alt="" loading="lazy"><span class="hotel-photo-expand" aria-hidden="true">{% include "icons/magnifying_glass.html" with class="size-4" %}</span></a>
+                        {% endif %}{% endwith %}
                     </div>
                     {% endfor %}
                 </div>
-            </div>
+            </section>
 
             <!-- Pet Selection -->
-            <div class="ui-card mb-8">
-                <h2 class="text-2xl font-bold text-primary-800 mb-6 flex items-center">
-                    {% include "icons/paw.html" with class="w-6 h-6 mr-2 text-accent-500" %}
-                    {% trans "Select Your Pet" %}
+            <section class="ui-card mb-5" aria-labelledby="booking-dogs-title">
+                <h2 id="booking-dogs-title" class="mb-4 text-xl font-bold text-primary-950">
+                    {% trans "Dogs" %}
                 </h2>
-                
-                {% if pets %}
-                <div class="flex items-center mb-4">
-                    <input type="checkbox" id="select-all-pets" class="ui-checkbox mr-2">
+                {% if pets|length > 1 %}
+                <div class="mb-4 flex items-center gap-2">
+                    <input type="checkbox" id="select-all-pets" class="ui-checkbox">
                     <label for="select-all-pets" class="text-sm font-medium text-primary-700">
-                        {% trans "Select all pets" %}
+                        {% trans "Select all dogs" %}
                     </label>
                 </div>
-                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {% endif %}
+                <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                     {% for pet in pets %}
                     <div class="relative">
                         <input type="checkbox" name="pet_ids" id="pet-{{ pet.id }}" value="{{ pet.id }}"
-                            class="ui-checkbox absolute start-4 top-5 z-10">
+                            class="ui-checkbox absolute start-4 top-5 z-10" {% with selected_pets=form.pet_ids.value|default_if_none:"" pet_id=pet.id|stringformat:"s" %}{% if pet_id in selected_pets %}checked{% endif %}{% endwith %}>
                         <label for="pet-{{ pet.id }}"
                             class="ui-choice-card">
                             <div class="ps-7">{% include "ui/pet_identity.html" with pet=pet only %}</div>
@@ -67,30 +102,12 @@
                     </div>
                     {% endfor %}
                 </div>
-                {% else %}
-                <div id="booking-requirement" class="ui-alert ui-alert-warning text-center">
-                    <p class="font-bold">{% trans "Add a dog before continuing with the booking." %}</p>
-                    <p class="mt-1 text-sm">{% trans "Accommodation and dates can be selected now, but a dog is required to continue." %}</p>
-                    {% if request.user.is_staff and request.session.assisted_customer_id %}
-                        <a href="{% url 'pets:create' %}?owner={{ request.session.assisted_customer_id }}" class="inline-flex items-center text-accent-600 font-medium">
-                            {% trans "Add a pet for user" %}
-                            <span class="ml-1">→</span>
-                        </a>
-                    {% else %}
-                        <a href="{% url 'pets:create' %}" class="inline-flex items-center text-accent-600 font-medium">
-                            {% trans "Add a pet" %}
-                            <span class="ml-1">→</span>
-                        </a>
-                    {% endif %}
-                </div>
-                {% endif %}
-            </div>
+            </section>
 
             <!-- Date Selection -->
-            <div class="ui-card mb-8">
-                <h2 class="text-2xl font-bold text-primary-800 mb-6 flex items-center">
-                    {% include "icons/calendar.html" with class="w-6 h-6 mr-2 text-accent-500" %}
-                    {% trans "Select Dates" %}
+            <section class="ui-card mb-5" aria-labelledby="booking-dates-title">
+                <h2 id="booking-dates-title" class="mb-4 text-xl font-bold text-primary-950">
+                    {% trans "Dates" %}
                 </h2>
                 
                 <div class="grid md:grid-cols-2 gap-6">
@@ -100,7 +117,7 @@
                         </label>
                         <input type="date" name="start_date" id="start_date" 
                                class="ui-field"
-                               min="{{ today|date:'Y-m-d' }}" required>
+                               min="{{ today|date:'Y-m-d' }}" value="{{ form.start_date.value|default_if_none:'' }}" required>
                     </div>
                     <div>
                         <label for="end_date" class="block text-sm font-medium text-primary-700 mb-1">
@@ -108,26 +125,27 @@
                         </label>
                         <input type="date" name="end_date" id="end_date" 
                                class="ui-field"
-                               min="{{ today|date:'Y-m-d' }}" required>
+                               min="{{ today|date:'Y-m-d' }}" value="{{ form.end_date.value|default_if_none:'' }}" required>
                     </div>
                 </div>
-            </div>
+            </section>
 
             <!-- Navigation -->
             <div class="flex justify-end">
                 <button
                     type="submit"
                     class="ui-btn ui-btn-primary"
-                    {% if not pets %}disabled aria-describedby="booking-requirement"{% endif %}>
-                    {% trans "Continue to Services" %}
-                    <span class="ml-2">→</span>
+                    >
+                    {% trans "Continue to extras" %}
+                    <span class="ml-2" aria-hidden="true">→</span>
                 </button>
             </div>
         </form>
-    </div>
-</section>
+        {% endif %}
+        {% include "hotel/partials/hotel_photo_dialog.html" %}
 {% endblock %}
 
 {% block scripts %}
 <script src="{% static 'js/hotel/booking_stay.js' %}"></script>
+<script src="{% static 'js/hotel/gallery.js' %}" defer></script>
 {% endblock %}

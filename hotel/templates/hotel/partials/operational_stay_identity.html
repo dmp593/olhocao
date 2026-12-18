@@ -1,0 +1,13 @@
+{% load i18n %}
+<div class="relative min-h-10 min-w-0 ps-13">
+  <a class="hotel-detail-anchor font-bold text-primary-950 underline decoration-1 underline-offset-2" href="{% url 'pets:detail' stay.pet_id %}?next={{ return_url|urlencode:'' }}" id="hotel-dog-{{ stay.pk }}">
+    <span class="absolute inset-y-0 start-0 my-auto grid size-10 place-items-center overflow-hidden rounded-full bg-accent-50 text-accent-800" aria-hidden="true">
+      {% include "icons/paw.html" with class="col-start-1 row-start-1 size-5" %}
+      {% if stay.pet.photo %}
+        <img class="relative col-start-1 row-start-1 size-full object-cover" src="{{ stay.pet.photo_url }}" alt="" loading="lazy" decoding="async">
+      {% endif %}
+    </span>
+    {{ stay.pet.name }}
+  </a>
+  <p class="text-sm"><a class="text-primary-600 underline decoration-1 underline-offset-2" href="{% url 'backoffice:user_detail' stay.booking.customer.user_id %}?next={{ return_url|urlencode:'' }}">{{ stay.booking.customer.user.get_full_name|default:stay.booking.customer.user.username }}</a></p>
+</div>

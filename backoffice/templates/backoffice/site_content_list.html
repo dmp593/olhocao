@@ -1,55 +1,68 @@
 {% extends "layouts/backoffice.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{{ collection.title }} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
   {% url 'backoffice:site_content_create' collection.slug as create_url %}
-  <a class="ui-back-link" href="{% url 'backoffice:site_content' %}">{% include "icons/arrow_left.html" with class="size-4" %}{% trans "Website content" %}</a>
-  <div class="mt-4">
-    {% include "ui/page_header.html" with kicker=_("Website content") title=collection.title subtitle=collection.description action_url=create_url action_label=_("Add content") %}
-  </div>
+  <a class="ui-back-link" href="{% url 'backoffice:site_content' %}">{% include "icons/arrow_left.html" with class="size-4" %}{% trans "Public website" %}</a>
+  <header class="management-page-heading management-site-heading">
+    <div>
+      <h1 class="ui-title">{{ collection.title }}</h1>
+      <p class="ui-subtitle">{{ collection.description }}</p>
+    </div>
+    <div class="management-heading-actions">
+      {% include "backoffice/partials/public_site_link.html" with public_url=collection.public_url only %}
+      <a class="ui-btn ui-btn-primary" href="{{ create_url }}">{% trans "Add content" %}</a>
+    </div>
+  </header>
 
-  <div class="mt-8">
-    {% if content_entries %}
-      <div class="ui-table-wrap">
-        <table class="ui-table">
-          <thead>
-            <tr>
-              <th>{% trans "Content" %}</th>
-              <th>{% trans "Order" %}</th>
-              <th>{% trans "Status" %}</th>
-              <th>{% trans "Last change" %}</th>
-              <th><span class="sr-only">{% trans "Actions" %}</span></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-primary-100">
-            {% for entry in content_entries %}
-              <tr>
-                <td>
-                  <div class="flex items-center gap-3">
-                    {% if entry.image_url %}<img src="{{ entry.image_url }}" alt="" class="size-14 rounded-xl object-cover">{% endif %}
-                    <div>
-                      <strong>{{ entry }}</strong>
-                      {% if entry.kind %}<p class="mt-1 text-xs text-primary-600">{{ entry.get_kind_display }}</p>{% endif %}
-                      {% if entry.platform %}<p class="mt-1 text-xs text-primary-600">{{ entry.get_platform_display }}</p>{% endif %}
-                    </div>
-                  </div>
-                </td>
-                <td>{{ entry.order }}</td>
-                <td>{% if entry.is_active %}<span class="ui-badge ui-badge-success">{% trans "Published" %}</span>{% else %}<span class="ui-badge ui-badge-neutral">{% trans "Hidden" %}</span>{% endif %}</td>
-                <td>
-                  {% if entry.updated_at %}{{ entry.updated_at|date:"SHORT_DATETIME_FORMAT" }}{% else %}—{% endif %}
-                  {% if entry.updated_by %}<div class="mt-1 text-xs text-primary-600">{{ entry.updated_by.get_full_name|default:entry.updated_by.username }}</div>{% endif %}
-                </td>
-                <td class="text-right"><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:site_content_edit' collection.slug entry.pk %}">{% trans "Edit" %}</a></td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  {% if collection.slug == 'services' %}
+    <div class="management-site-hint">
+      <p>{% trans "These cards introduce services on the homepage. The catalog controls booking options, prices and extras." %}</p>
+      <a class="management-site-link" href="{% url 'backoffice:catalog' %}">{% trans "Services and prices" %}</a>
+    </div>
+  {% endif %}
+
+  {% if slide_carousels %}
+    {% include "backoffice/partials/slide_ordering.html" %}
+  {% elif content_entries %}
+    <div class="management-site-panel">
+      <div class="management-site-list-row management-site-list-labels" aria-hidden="true">
+        <span>{% trans "Content" %}</span><span>{% trans "Status" %}</span><span>{% trans "Last change" %}</span><span></span>
       </div>
-    {% else %}
-      {% include "ui/empty_state.html" with title=_("No content yet") description=_("Add the first item to this section.") action_url=create_url action_label=_("Add content") %}
-    {% endif %}
-  </div>
+      <ul class="management-site-content-list">
+        {% for entry in content_entries %}
+          <li class="management-site-list-row">
+            <div class="management-site-entry">
+              {% if entry.image_url %}
+                <img src="{{ entry.image_url }}" alt="" width="84" height="57" loading="lazy">
+              {% elif collection.slug == 'services' %}
+                <span class="management-site-entry-icon">{% include entry.icon_template with class="size-7" %}</span>
+              {% endif %}
+              <div>
+                <strong>{{ entry }}</strong>
+                {% if entry.kind %}<small>{{ entry.get_kind_display }}</small>{% endif %}
+                <small>{% blocktrans with order=entry.order %}Position {{ order }}{% endblocktrans %}</small>
+              </div>
+            </div>
+            <div>
+              <span class="management-payment-badge {% if entry.is_active %}management-payment-badge-success{% endif %}">{% if entry.is_active %}{% trans "Published" %}{% else %}{% trans "Hidden" %}{% endif %}</span>
+            </div>
+            <div class="management-site-list-meta">
+              {% if entry.updated_at %}<time datetime="{{ entry.updated_at|date:'c' }}">{{ entry.updated_at|date:"j M Y" }}</time>{% endif %}
+              {% if entry.updated_by %}<small>{{ entry.updated_by.get_full_name|default:entry.updated_by.username }}</small>{% endif %}
+            </div>
+            <div class="management-site-list-action"><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:site_content_edit' collection.slug entry.pk %}">{% trans "Edit" %}<span class="sr-only"> {{ entry }}</span></a></div>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% else %}
+    {% include "ui/empty_state.html" with title=_("No content yet") description=_("Add the first item to this section.") %}
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if slide_carousels %}<script src="{% static 'js/backoffice/slide_ordering.js' %}" defer></script>{% endif %}
 {% endblock %}

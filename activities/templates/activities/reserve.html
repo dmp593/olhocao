@@ -1,12 +1,73 @@
 {% extends "layouts/customer_portal.html" %}
 {% load i18n %}
 
+{% block title %}{% trans "Reserve a session" %} · Olhó Cão{% endblock %}
+
 {% block portal_content %}
-  {% include "ui/page_header.html" with eyebrow=_("Reservation") title=session.title subtitle=session.starts_at|date:"l, d F Y · H:i" %}
-  <form method="post" class="ui-card mx-auto mt-8 max-w-2xl space-y-5">
-    {% csrf_token %}
-    {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
-    {% for field in form %}{% include "ui/form_field.html" with field=field %}{% endfor %}
-    <button class="ui-btn ui-btn-primary w-full" type="submit">{% trans "Confirm reservation" %}</button>
-  </form>
+<div class="customer-payment-flow mx-auto max-w-2xl">
+  {% if can_book %}
+    <a class="ui-back-link mb-4 min-h-11" href="{{ schedule_url }}#schedule-times">
+      <span aria-hidden="true">{% include "icons/arrow_left.html" with class="size-4" %}</span>
+      {% trans "Back to the schedule" %}
+    </a>
+  {% endif %}
+  {% include "ui/page_header.html" with title=_("Review your reservation") subtitle=session.title only %}
+
+  <div class="ui-card">
+    {% if session %}
+      <dl class="grid gap-4 sm:grid-cols-2">
+        {% if selected_entitlement %}
+          <div class="min-w-0">
+            <dt class="text-sm text-primary-600">{% trans "Dog" %}</dt>
+            <dd class="font-bold text-primary-950">{{ selected_entitlement.pet.name }}</dd>
+          </div>
+          <div class="min-w-0">
+            <dt class="text-sm text-primary-600">{% trans "Service or pack" %}</dt>
+            <dd class="font-bold text-primary-950">{{ selected_entitlement.display_name }}</dd>
+          </div>
+        {% endif %}
+        <div class="min-w-0">
+          <dt class="text-sm text-primary-600">{% trans "Date" %}</dt>
+          <dd class="font-bold text-primary-950"><time datetime="{{ session.starts_at|date:'Y-m-d' }}">{{ session.starts_at|date:"l" }}, {{ session.starts_at|date:"DATE_FORMAT" }}</time></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-sm text-primary-600">{% trans "Time" %}</dt>
+          <dd class="font-bold text-primary-950 tabular-nums">{% include "activities/includes/session_time.html" with session=session only %}</dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-sm text-primary-600">{% trans "Duration" %}</dt>
+          <dd class="font-bold text-primary-950">{% include "activities/includes/session_duration.html" with session=session only %}</dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-sm text-primary-600">{% trans "Team" %}</dt>
+          <dd class="font-bold text-primary-950">
+            {% include "activities/includes/session_team.html" with trainers=session.active_trainers only %}
+          </dd>
+        </div>
+      </dl>
+    {% endif %}
+
+    {% if can_book %}
+      {% if selected_entitlement and selected_entitlement.offering_mode_snapshot != "subscription" %}
+        {% include "activities/includes/reservation_credit_summary.html" with entitlement=selected_entitlement session=session only %}
+      {% endif %}
+      {% include "ui/error_summary.html" with form=form only %}
+      <form method="post" action="{{ confirmation_url }}" class="mt-6 space-y-4 border-t border-primary-100 pt-5">
+        {% csrf_token %}
+        {% if form.entitlement.is_hidden %}
+          {{ form.entitlement }}
+        {% else %}
+          {% include "ui/form_field.html" with field=form.entitlement %}
+        {% endif %}
+        {% include "ui/form_field.html" with field=form.notes %}
+        <button class="ui-btn ui-btn-primary" type="submit">{% trans "Confirm reservation" %}</button>
+      </form>
+    {% else %}
+      <div class="ui-alert ui-alert-warning{% if session %} mt-6{% endif %}">
+        <p>{{ booking_message }}</p>
+        <a class="ui-btn ui-btn-secondary mt-3" href="{{ schedule_url }}#schedule-times">{% trans "See available times" %}</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

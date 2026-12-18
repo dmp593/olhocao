@@ -1,0 +1,7 @@
+{% load i18n %}
+{% if form.long_schedule %}
+  <div class="ui-alert ui-alert-warning mt-4">
+    <p>{% blocktrans with count=form.planned_sessions %}Planned sessions before closures: {{ count }}.{% endblocktrans %}</p>
+    {% include "ui/form_field.html" with field=form.confirm_long_schedule only %}
+  </div>
+{% endif %}

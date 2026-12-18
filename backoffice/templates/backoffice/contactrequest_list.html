@@ -4,16 +4,24 @@
 {% block title %}{% trans "Contact Requests" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% trans "Communication" as kicker %}
-  {% trans "Contact Requests" as page_title %}
-  {% trans "Read and process messages sent through the public website." as page_subtitle %}
-  {% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle only %}
+  <header class="management-page-heading">
+    <h1 class="ui-title min-w-0 [overflow-wrap:anywhere]">{% trans "Contact Requests" %}</h1>
+  </header>
+
+  <form method="get" class="management-directory-toolbar mb-4">
+    {% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+    <div class="management-heading-actions">
+      <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Search" %}</button>
+      {% if filtered %}<a class="ui-link" href="{% url 'backoffice:contacts_requests' %}">{% trans "Clear filters" %}</a>{% endif %}
+    </div>
+  </form>
 
   <form method="post" action="{% url 'backoffice:contactrequest_mark_read' %}" data-selection-form>
     {% csrf_token %}
+    <input type="hidden" name="next" value="{{ return_url }}">
     {% if contacts_requests %}
       <div class="mb-4 flex justify-end">
-        <button type="submit" class="ui-btn ui-btn-primary" data-selection-submit disabled>
+        <button type="submit" class="ui-btn ui-btn-secondary" data-selection-submit>
           {% include "icons/check_circle.html" with class="size-5" %}
           {% trans "Mark as Read" %}
         </button>
@@ -23,18 +31,17 @@
         {% trans "Select contact request" as select_request_label %}
         {% for contact_request in contacts_requests %}
           <article class="ui-card flex items-start gap-4 {% if not contact_request.read_at %}border-amber-300 ring-2 ring-amber-100{% endif %}">
-            <input type="checkbox" name="selected_requests" value="{{ contact_request.id }}" class="ui-checkbox mt-1" aria-label="{{ select_request_label }}">
-            <details class="group min-w-0 flex-1">
-              <summary class="flex cursor-pointer list-none items-start justify-between gap-4 [&::-webkit-details-marker]:hidden">
+            {% if not contact_request.read_at %}<label class="flex size-11 shrink-0 items-center justify-center"><input type="checkbox" name="selected_requests" value="{{ contact_request.id }}" class="ui-checkbox" aria-label="{{ select_request_label }}: {{ contact_request.name }} #{{ contact_request.id }}"></label>{% endif %}
+            <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <details class="group min-w-0">
+              <summary class="flex min-h-11 cursor-pointer list-none items-start justify-between gap-4 [&::-webkit-details-marker]:hidden">
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <h2 class="font-bold text-primary-950">{{ contact_request.name }}</h2>
-                    {% if not contact_request.read_at %}<span class="ui-badge ui-badge-warning">{% trans "Unread" %}</span>{% endif %}
+                    {% if not contact_request.read_at %}<span class="ui-badge ui-badge-warning">{% trans "Unread" %}</span>{% else %}<span class="ui-badge ui-badge-neutral">{% trans "Read" %}</span>{% endif %}
                     {% if contact_request.subject %}<span class="ui-badge ui-badge-neutral">{{ contact_request.subject }}</span>{% endif %}
                   </div>
                   <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-primary-600">
-                    {% if contact_request.email %}<a class="hover:underline" href="mailto:{{ contact_request.email }}">{{ contact_request.email }}</a>{% endif %}
-                    {% if contact_request.phone %}<a class="hover:underline" href="tel:{{ contact_request.phone }}">{{ contact_request.phone }}</a>{% endif %}
                     <time datetime="{{ contact_request.created_at|date:'c' }}">{{ contact_request.created_at|date:"d M Y, H:i" }}</time>
                   </div>
                 </div>
@@ -45,10 +52,21 @@
                 <p class="mt-2 whitespace-pre-line text-primary-700">{{ contact_request.message }}</p>
               </div>
             </details>
+            <div class="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-primary-600">
+              {% if contact_request.email %}<a class="inline-flex min-h-11 min-w-0 items-center hover:underline [overflow-wrap:anywhere]" href="mailto:{{ contact_request.email }}">{{ contact_request.email }}</a>{% endif %}
+              {% if contact_request.phone %}<a class="inline-flex min-h-11 min-w-0 items-center hover:underline [overflow-wrap:anywhere]" href="tel:{{ contact_request.phone }}">{{ contact_request.phone }}</a>{% endif %}
+              {% if not contact_request.read_at %}
+                <button class="ui-btn ui-btn-secondary ui-btn-compact max-w-full whitespace-normal text-center" type="submit" name="request_id" value="{{ contact_request.pk }}">{% trans "Mark as Read" %}<span class="sr-only"> · {{ contact_request.name }}</span></button>
+              {% endif %}
+            </div>
+            </div>
           </article>
         {% endfor %}
       </div>
       {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+    {% elif filtered %}
+      {% url 'backoffice:contacts_requests' as contacts_url %}
+      {% include "ui/empty_state.html" with title=_("No contact requests match these filters") action_url=contacts_url action_label=_("Clear filters") only %}
     {% else %}
       {% trans "No contact requests" as empty_title %}
       {% trans "No one has contacted you yet." as empty_description %}

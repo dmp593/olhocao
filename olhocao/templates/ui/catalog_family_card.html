@@ -1,24 +1,25 @@
-{% load i18n static %}
-<article id="family-{{ family.id }}" class="ui-card flex h-full flex-col overflow-hidden p-0">
-  <header class="bg-primary-800 px-6 py-4 text-white">
-    <h2 class="font-serif text-2xl font-bold">{{ family.name }}</h2>
+<article id="family-{{ family.id }}" class="catalog-price-family" aria-labelledby="price-heading-{{ family.id }}" tabindex="-1">
+  <header class="catalog-price-family-heading">
+    <h2 class="font-serif text-2xl font-bold text-primary-950" id="price-heading-{{ family.id }}">{{ family.name }}</h2>
+    {% if family.action_url %}
+      <a href="{{ family.action_url }}" class="ui-link catalog-price-details">{{ family.action_label }}<span class="sr-only"> · {{ family.name }}</span><span aria-hidden="true"> →</span></a>
+    {% endif %}
   </header>
-  <ul class="flex-1 divide-y divide-primary-100">
+  <ul>
     {% for service in family.services %}
-      <li id="service-{{ service.id }}" class="flex items-center gap-4 p-5">
-        <img src="{{ service.image_url }}"
-             alt="{{ service.image_alt }}" loading="lazy" class="h-16 w-16 shrink-0 rounded-xl object-cover">
-        <div class="min-w-0 flex-1">
+      <li id="service-{{ service.id }}">
+        <div class="catalog-price-row" data-pricing-content>
           <h3 class="font-bold text-primary-900">{{ service.name }}</h3>
-          {% if service.description %}<p class="mt-1 line-clamp-2 text-sm text-primary-600">{{ service.description }}</p>{% endif %}
+          {% if family.show_levels and service.level and service.level.name != service.name %}
+            <span class="catalog-price-level text-primary-700">{{ service.level.name }}</span>
+          {% endif %}
+          {% if service.description %}<p class="text-primary-600">{{ service.description }}</p>{% endif %}
+          <div class="catalog-price-charge">
+            <strong class="text-primary-950" data-pricing-amount>{{ service.catalog_item.unit_price_eur|floatformat:2 }} €</strong>
+            <p class="text-primary-600" data-pricing-unit>{% include "ui/catalog_price_terms.html" with service=service only %}</p>
+          </div>
         </div>
-        <span class="ui-badge ui-badge-info whitespace-nowrap text-sm">{{ service.catalog_item.unit_price_eur|floatformat:2 }} €</span>
       </li>
     {% endfor %}
   </ul>
-  {% if family.action_url %}
-    <footer class="border-t border-primary-100 p-5">
-      <a href="{{ family.action_url }}" class="ui-btn ui-btn-primary w-full">{{ family.action_label }}</a>
-    </footer>
-  {% endif %}
 </article>

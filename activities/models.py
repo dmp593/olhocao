@@ -1,10 +1,13 @@
+from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.db.models import Sum
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -19,6 +22,7 @@ from catalog.models import (
 from discounts.models import DiscountSnapshotMixin
 from hotel.models import BookingDocumentStatus
 from olhocao.models import ImmutableFinancialRecord, unique_when
+from olhocao.payment_language import PAYMENT_LANGUAGES, checkout_payment_language
 from pets.models import Pet
 
 
@@ -88,7 +92,12 @@ class ServiceOffering(models.Model):
         ):
             errors["catalog_offer"] = _("Hotel accommodation is purchased through a stay.")
         if self.is_published and self.catalog_offer_id and not self.catalog_offer.is_available:
-            errors["catalog_offer"] = _("Only an active catalog offer can be published.")
+            if not ServiceOffering.objects.filter(
+                pk=self.pk,
+                catalog_offer_id=self.catalog_offer_id,
+                is_published=True,
+            ).exists():
+                errors["catalog_offer"] = _("Only an active catalog offer can be published.")
         if self.mode == OfferingMode.ONE_OFF:
             if self.included_sessions:
                 errors["included_sessions"] = _("A one-off purchase always grants one use.")
@@ -140,6 +149,14 @@ class ServiceOffering(models.Model):
         return self.catalog_item.unit_price_eur
 
     @property
+    def commercial_names(self):
+        offer = self.catalog_offer
+        return {
+            "pt": offer.name_pt or offer.name_en or offer.name,
+            "en": offer.name_en or offer.name_pt or offer.name,
+        }
+
+    @property
     def fallback_image_static_path(self):
         if self.catalog_type.workflow == CatalogWorkflow.TIMED_SLOT:
             return "images/services/training.webp"
@@ -177,6 +194,7 @@ class ServiceEntitlement(DiscountSnapshotMixin, ImmutableFinancialRecord):
         related_name="service_entitlements",
     )
     pet = models.ForeignKey(Pet, on_delete=models.PROTECT, related_name="service_entitlements")
+    billing_customer_snapshot = models.JSONField(default=dict, blank=True, editable=False)
     offering = models.ForeignKey(
         ServiceOffering,
         on_delete=models.PROTECT,
@@ -235,13 +253,18 @@ class ServiceEntitlement(DiscountSnapshotMixin, ImmutableFinancialRecord):
         db_index=True,
     )
     item_name_snapshot = models.CharField(max_length=255)
+    commercial_names_snapshot = models.JSONField(default=dict, blank=True, editable=False)
     item_code_snapshot = models.CharField(max_length=100, blank=True)
     tax_code_snapshot = models.CharField(max_length=20, blank=True)
     unit_price_eur_snapshot = models.DecimalField(max_digits=12, decimal_places=2)
     currency_snapshot = models.CharField(max_length=3, default="EUR")
+    payment_language = models.CharField(
+        max_length=2, choices=PAYMENT_LANGUAGES, blank=True, editable=False
+    )
     merchant_reference = models.CharField(max_length=50, unique=True)
     provider_link_id = models.CharField(max_length=100, blank=True, db_index=True)
     provider_subscription_id = models.CharField(max_length=100, blank=True, db_index=True)
+    provider_submission_started_at = models.DateTimeField(null=True, blank=True)
     provider_payment_id = models.CharField(max_length=100, blank=True)
     provider_capture_id = models.CharField(max_length=100, blank=True)
     payment_url = models.URLField(max_length=500, blank=True)
@@ -400,8 +423,29 @@ class ServiceEntitlement(DiscountSnapshotMixin, ImmutableFinancialRecord):
             return self.credit_balance > 0
         return True
 
+    @property
+    def commercial_names(self):
+        return {
+            language: self.commercial_names_snapshot.get(language) or self.item_name_snapshot
+            for language, _label in PAYMENT_LANGUAGES
+        }
+
+    @property
+    def display_name(self):
+        return self.commercial_names[checkout_payment_language()]
+
     def __str__(self):
-        return f"{self.item_name_snapshot} · {self.pet.name}"
+        return f"{self.display_name} · {self.pet.name}"
+
+
+class ActivityCheckoutIntent(models.Model):
+    token = models.UUIDField(primary_key=True, editable=False)
+    entitlement = models.ForeignKey(
+        ServiceEntitlement,
+        on_delete=models.PROTECT,
+        related_name="checkout_intents",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class LedgerReason(models.TextChoices):
@@ -524,6 +568,12 @@ class Trainer(models.Model):
         if self.user_id and not self.user.is_staff:
             raise ValidationError({"user": _("A linked trainer account must be a staff account.")})
 
+    @property
+    def image_url(self):
+        if self.pk and self.image:
+            return reverse("backoffice:trainer_photo", args=(self.pk,))
+        return ""
+
     def __str__(self):
         return self.name
 
@@ -589,6 +639,14 @@ class SessionSeries(models.Model):
             errors["capacity_override"] = _("Configure a capacity for this schedule.")
         if errors:
             raise ValidationError(errors)
+        if self.is_active and all(
+            (self.starts_on, self.ends_on, self.starts_at_time, self.ends_at_time)
+        ):
+            from activities.services.calendar import validate_weekly_session_times
+
+            validate_weekly_session_times(
+                self.starts_on, self.ends_on, weekdays, self.starts_at_time, self.ends_at_time
+            )
 
     def __str__(self):
         return f"{self.catalog_type.name} · {self.title}"
@@ -731,6 +789,18 @@ class ActivitySession(models.Model):
     @property
     def is_full_day(self):
         return self.catalog_type.workflow == CatalogWorkflow.FULL_DAY_SLOT
+
+    @property
+    def duration_minutes(self):
+        return (self.ends_at - self.starts_at) // timedelta(minutes=1)
+
+    @property
+    def duration_hours(self):
+        return self.duration_minutes // 60
+
+    @property
+    def duration_remainder_minutes(self):
+        return self.duration_minutes % 60
 
     def __str__(self):
         return f"{self.title} · {timezone.localtime(self.starts_at):%d/%m/%Y %H:%M}"
@@ -892,6 +962,8 @@ class ServiceFulfilment(models.Model):
         default=1,
         help_text=_("Unit number inside a multi-quantity hotel service line."),
     )
+    request_token = models.UUIDField(unique=True, null=True, blank=True, editable=False)
+    request_fingerprint = models.CharField(max_length=64, blank=True, editable=False)
     pet = models.ForeignKey(Pet, on_delete=models.PROTECT, related_name="service_fulfilments")
     status = models.CharField(
         max_length=20,
@@ -983,6 +1055,12 @@ class ServiceFulfilment(models.Model):
             return self.entitlement.item_name_snapshot
         return self.booking_service.item_name_snapshot
 
+    @property
+    def customer_display_name(self):
+        if self.entitlement_id:
+            return self.entitlement.display_name
+        return self.catalog_offer.name
+
     def clean(self):
         errors = {}
         if bool(self.entitlement_id) == bool(self.booking_service_id):
@@ -1073,6 +1151,7 @@ class EntitlementRefund(ImmutableFinancialRecord):
     revoke_remaining_access = models.BooleanField(default=False)
     refund_reference = models.CharField(max_length=100, unique=True)
     provider_refund_id = models.CharField(max_length=100, blank=True, db_index=True)
+    provider_submission_started_at = models.DateTimeField(null=True, blank=True)
     provider_error = models.TextField(blank=True)
     toconline_amend_document_id = models.CharField(max_length=100, blank=True)
     document_error = models.TextField(blank=True)
@@ -1085,6 +1164,17 @@ class EntitlementRefund(ImmutableFinancialRecord):
     )
     requested_at = models.DateTimeField(auto_now_add=True)
     refunded_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def refund_requires_manual_retry(self):
+        from activities.services.refunds import refund_requires_manual_retry
+
+        return refund_requires_manual_retry(
+            self.status,
+            self.provider_error,
+            self.provider_refund_id,
+            self.provider_submission_started_at,
+        )
 
     class Meta:
         ordering = ("-requested_at", "-id")
@@ -1105,6 +1195,7 @@ class SubscriptionCycle(ImmutableFinancialRecord):
     provider_cycle_id = models.CharField(max_length=100, unique=True)
     status = models.CharField(max_length=20, choices=SubscriptionCycleStatus.choices)
     amount_eur = models.DecimalField(max_digits=12, decimal_places=2)
+    billing_customer_snapshot = models.JSONField(default=dict, blank=True, editable=False)
     provider_capture_id = models.CharField(max_length=100, blank=True, db_index=True)
     payment_method = models.CharField(max_length=20, blank=True)
     period_start = models.DateTimeField(null=True, blank=True)
@@ -1129,10 +1220,23 @@ class SubscriptionCycle(ImmutableFinancialRecord):
     )
     refund_reference = models.CharField(max_length=100, blank=True, unique=True, null=True)
     provider_refund_id = models.CharField(max_length=100, blank=True, db_index=True)
+    provider_submission_started_at = models.DateTimeField(null=True, blank=True)
     refund_error = models.TextField(blank=True)
     refunded_at = models.DateTimeField(null=True, blank=True)
     toconline_amend_document_id = models.CharField(max_length=100, blank=True)
     document_notification_sent_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def refund_requires_manual_retry(self):
+        from activities.services.refunds import refund_requires_manual_retry
+
+        return refund_requires_manual_retry(
+            self.refund_status,
+            self.refund_error,
+            self.provider_refund_id,
+            self.provider_submission_started_at,
+        )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1176,6 +1280,27 @@ class SubscriptionManagementEvent(ImmutableFinancialRecord):
 
     class Meta:
         ordering = ("-created_at", "-id")
+
+
+class SubscriptionProviderOperation(models.Model):
+    class Action(models.TextChoices):
+        SUSPEND = "suspend", _("Suspend subscription")
+        RESUME = "resume", _("Resume subscription")
+        CANCEL = "cancel", _("Cancel at period end")
+        TERMINATE = "terminate", _("Terminate immediately")
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    entitlement = models.OneToOneField(
+        ServiceEntitlement, on_delete=models.PROTECT, related_name="provider_operation"
+    )
+    action = models.CharField(max_length=12, choices=Action.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    reason = models.CharField(max_length=500)
+    resume_at = models.DateTimeField(null=True, blank=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    delete_requested = models.BooleanField(default=False)
+    requires_review = models.BooleanField(default=False)
 
 
 class ActivityPaymentEvent(ImmutableFinancialRecord):

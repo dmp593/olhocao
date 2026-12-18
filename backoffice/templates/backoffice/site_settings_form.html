@@ -1,27 +1,31 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "General website information" %} | Olhó Cão{% endblock %}
+{% block title %}{% if site_section %}{{ site_section.title }}{% else %}{% trans "General website information" %}{% endif %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  <a class="ui-back-link" href="{% url 'backoffice:site_content' %}">{% include "icons/arrow_left.html" with class="size-4" %}{% trans "Website content" %}</a>
-  <div class="mt-4">
-    {% include "ui/page_header.html" with kicker=_("Website content") title=_("General information") subtitle=_("Manage shared public information and translated section headings.") %}
-  </div>
+  <a class="ui-back-link" href="{% url 'backoffice:site_content' %}">{% include "icons/arrow_left.html" with class="size-4" %}{% trans "Public website" %}</a>
+  <header class="management-page-heading management-site-heading">
+    <div>
+      <h1 class="ui-title">{% if site_section %}{{ site_section.title }}{% else %}{% trans "General information" %}{% endif %}</h1>
+      <p class="ui-subtitle">{% trans "Saved changes appear on the public website immediately." %}</p>
+    </div>
+    {% if site_section %}{% include "backoffice/partials/public_site_link.html" with public_url=site_section.public_url only %}{% endif %}
+  </header>
 
-  <form method="post" class="mt-8 space-y-6" novalidate>
+  <form method="post" class="management-site-edit-fields" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    {% include "backoffice/partials/site_content_errors.html" with form=form only %}
     {% for fieldset in settings_fieldsets %}
-      <fieldset class="ui-card">
-        <legend class="px-2 font-serif text-2xl font-bold text-primary-950">{{ fieldset.title }}</legend>
-        <p class="mb-6 text-sm text-primary-600">{{ fieldset.description }}</p>
-        <div class="grid gap-5 md:grid-cols-2">
+      <section id="settings-{{ forloop.counter }}" class="management-site-panel management-site-editor-section" aria-labelledby="settings-group-{{ forloop.counter }}">
+        <h2 id="settings-group-{{ forloop.counter }}">{% if site_section %}{% trans "Information" %}{% else %}{{ fieldset.title }}{% endif %}</h2>
+        <p>{{ fieldset.description }}</p>
+        <div class="management-site-form-grid">
           {% for field in fieldset.fields %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
         </div>
-      </fieldset>
+      </section>
     {% endfor %}
-    <div class="sticky bottom-4 flex justify-end gap-3 rounded-2xl border border-primary-200 bg-white/95 p-4 shadow-xl backdrop-blur">
+    <div class="management-site-form-actions">
       <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:site_content' %}">{% trans "Cancel" %}</a>
       <button class="ui-btn ui-btn-primary" type="submit">{% trans "Save information" %}</button>
     </div>

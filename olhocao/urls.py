@@ -15,6 +15,9 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
+from pathlib import Path
+
+from django.apps import apps
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -22,6 +25,11 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 from .views import liveness, readiness
+
+handler400 = "olhocao.error_views.bad_request"
+handler403 = "olhocao.error_views.permission_denied"
+handler404 = "olhocao.error_views.page_not_found"
+handler500 = "olhocao.error_views.server_error"
 
 urlpatterns = [
     path(
@@ -43,7 +51,10 @@ urlpatterns = [
 ]
 
 if settings.DEBUG:
-    urlpatterns += [
-        path("__reload__/", include("django_browser_reload.urls")),
-    ]
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    if apps.is_installed("django_browser_reload"):
+        urlpatterns.append(path("__reload__/", include("django_browser_reload.urls")))
+    for directory in ("catalog", "frontoffice"):
+        urlpatterns += static(
+            f"{settings.MEDIA_URL}{directory}/",
+            document_root=Path(settings.MEDIA_ROOT) / directory,
+        )

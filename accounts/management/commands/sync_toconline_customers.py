@@ -23,11 +23,11 @@ class Command(BaseCommand):
         for profile in profiles.iterator():
             try:
                 synchronize_customer(profile)
-            except Exception:
+            except Exception as exc:
                 failed += 1
-                logger.exception(
+                logger.warning(
                     "TOConline customer synchronization remains pending",
-                    extra={"customer_profile_id": profile.pk},
+                    extra={"customer_profile_id": profile.pk, "error_type": type(exc).__name__},
                 )
             else:
                 synchronized += 1

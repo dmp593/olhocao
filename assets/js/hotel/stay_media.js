@@ -1,6 +1,9 @@
 const mediaChunkSize = 5 * 1024 * 1024;
 
 function csrfToken() {
+  const pageToken = document.querySelector('meta[name="csrf-token"]')?.content ||
+    document.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+  if (pageToken && pageToken !== "NOTPROVIDED") return pageToken;
   const cookie = document.cookie
     .split(";")
     .map((value) => value.trim())
@@ -15,9 +18,16 @@ function createMediaViewer(closeLabel) {
   dialog = document.createElement("dialog");
   dialog.id = "media-viewer";
   dialog.className = "ui-media-viewer";
+  dialog.setAttribute("aria-labelledby", "media-viewer-title");
+
+  const header = document.createElement("header");
+  header.className = "ui-media-viewer-header";
+  const title = document.createElement("h2");
+  title.id = "media-viewer-title";
 
   const closeButton = document.createElement("button");
   closeButton.type = "button";
+  closeButton.autofocus = true;
   closeButton.className = "ui-media-viewer-close";
   closeButton.setAttribute("aria-label", closeLabel);
   closeButton.textContent = "✕";
@@ -26,39 +36,70 @@ function createMediaViewer(closeLabel) {
   const body = document.createElement("div");
   body.dataset.mediaViewerBody = "";
   body.className = "ui-media-viewer-body";
-  dialog.append(closeButton, body);
+  header.append(title, closeButton);
+  dialog.append(header, body);
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
-  });
-  dialog.addEventListener("close", () => {
-    body.querySelector("video")?.pause();
-    body.replaceChildren();
   });
   document.body.appendChild(dialog);
   return dialog;
 }
 
-function showMedia(media, closeLabel) {
+function makeMediaOpenButton({ src, kind, title, label }) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ui-stay-media-open";
+  button.dataset.mediaOpen = "";
+  button.dataset.mediaSrc = src;
+  button.dataset.mediaKind = kind;
+  button.dataset.mediaTitle = title;
+  button.setAttribute("aria-label", title ? `${label}: ${title}` : label);
+  button.setAttribute("aria-haspopup", "dialog");
+  return button;
+}
+
+function showMedia(opener, { closeLabel, downloadVideoLabel }) {
   const dialog = createMediaViewer(closeLabel);
   const body = dialog.querySelector("[data-media-viewer-body]");
-  const preview = document.createElement(media.tagName === "VIDEO" ? "video" : "img");
-  preview.src = media.currentSrc || media.src;
+  const isVideo = opener.dataset.mediaKind === "video";
+  const title = opener.dataset.mediaTitle || opener.getAttribute("aria-label");
+  const preview = document.createElement(isVideo ? "video" : "img");
+  const contents = [preview];
   preview.className = "ui-media-viewer-preview";
-  if (preview instanceof HTMLVideoElement) {
+  if (isVideo) {
     preview.controls = true;
-    preview.playsInline = true;
+    preview.setAttribute("playsinline", "");
+    preview.preload = "metadata";
+    const download = document.createElement("a");
+    download.className = "ui-media-viewer-download";
+    download.href = opener.dataset.mediaSrc;
+    download.download = opener.dataset.mediaTitle;
+    download.textContent = downloadVideoLabel;
+    contents.push(download);
   } else {
-    preview.alt = media.alt || "";
+    preview.alt = title;
   }
-  body.replaceChildren(preview);
+  dialog.querySelector("#media-viewer-title").textContent = title;
+  preview.src = opener.dataset.mediaSrc;
+  body.replaceChildren(...contents);
   dialog.showModal();
+  dialog.querySelector(".ui-media-viewer-close").focus({ preventScroll: true });
+  dialog.addEventListener("close", () => {
+    if (isVideo) {
+      preview.pause();
+      preview.removeAttribute("src");
+      preview.load();
+    }
+    for (const node of contents) node.remove();
+    if (!dialog.open) opener.focus({ preventScroll: true });
+  }, { once: true });
 }
 
 function progressReporter(container, filename) {
   const row = document.createElement("div");
-  row.className = "overflow-hidden rounded-lg bg-primary-100";
+  row.className = "mt-2 rounded-lg bg-primary-100";
   const label = document.createElement("div");
-  label.className = "truncate px-2 py-1 text-xs text-primary-700";
+  label.className = "px-2 py-1 text-sm text-primary-800 [overflow-wrap:anywhere]";
   label.textContent = filename;
   const track = document.createElement("div");
   track.className = "h-1.5 bg-primary-200";
@@ -73,9 +114,12 @@ function progressReporter(container, filename) {
     complete(percent) {
       bar.style.width = `${percent}%`;
     },
+    finish() {
+      row.remove();
+    },
     fail(message) {
       label.textContent = `${filename}: ${message}`;
-      label.classList.add("text-red-700");
+      label.classList.replace("text-primary-800", "ui-error");
       bar.classList.replace("bg-accent-600", "bg-red-700");
     },
   };
@@ -83,38 +127,49 @@ function progressReporter(container, filename) {
 
 function appendMedia(section, data) {
   const gallery = section.querySelector("[data-media-gallery]");
-  gallery.querySelector("[data-media-empty]")?.remove();
+  gallery.querySelector("[data-media-empty]").hidden = true;
 
   const figure = document.createElement("figure");
-  figure.className = "relative overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-primary-200";
+  figure.className = "ui-stay-media-item";
   const isVideo = String(data.content_type || "").startsWith("video");
-  const preview = document.createElement(isVideo ? "video" : "img");
-  preview.src = data.url;
-  preview.className = "h-32 w-full cursor-zoom-in object-cover";
-  if (preview instanceof HTMLVideoElement) {
-    preview.preload = "metadata";
-    preview.muted = true;
+  const filename = data.filename || "";
+  const opener = makeMediaOpenButton({
+    src: data.url,
+    kind: isVideo ? "video" : "image",
+    title: filename,
+    label: isVideo ? section.dataset.openVideoLabel : section.dataset.openImageLabel,
+  });
+  const thumbnail = document.createElement(isVideo ? "span" : "img");
+  if (isVideo) {
+    thumbnail.className = "ui-stay-media-video";
+    thumbnail.setAttribute("aria-hidden", "true");
   } else {
-    preview.loading = "lazy";
-    preview.alt = data.filename || "";
+    thumbnail.loading = "lazy";
+    thumbnail.alt = "";
+    thumbnail.src = data.url;
   }
+  opener.append(thumbnail);
 
   const caption = document.createElement("figcaption");
-  caption.className = "truncate px-2 py-1 text-xs text-primary-600";
-  caption.textContent = data.filename || "";
+  caption.className = "ui-stay-media-caption";
+  const captionText = document.createElement("span");
+  captionText.textContent = filename;
 
   const deleteButton = document.createElement("button");
   deleteButton.type = "button";
   deleteButton.dataset.deleteUrl = data.delete_url;
-  deleteButton.className = "absolute right-1 top-1 rounded-full bg-red-700 px-2 py-1 text-xs text-white transition hover:bg-red-800";
-  deleteButton.setAttribute("aria-label", section.dataset.deleteLabel);
+  deleteButton.className = "ui-stay-media-delete";
+  deleteButton.setAttribute("aria-label", filename ? `${section.dataset.deleteLabel}: ${filename}` : section.dataset.deleteLabel);
   deleteButton.textContent = "✕";
-  figure.append(preview, caption, deleteButton);
+  caption.append(captionText, deleteButton);
+  figure.append(opener, caption);
   gallery.prepend(figure);
 }
 
 async function uploadFile(section, file) {
   const progress = progressReporter(section.querySelector("[data-media-progress]"), file.name);
+  const status = section.querySelector("[data-media-status]");
+  status.textContent = "";
   const totalChunks = Math.ceil(file.size / mediaChunkSize) || 1;
   const uploadId = crypto.randomUUID();
 
@@ -135,11 +190,17 @@ async function uploadFile(section, file) {
         headers: { "X-CSRFToken": csrfToken() },
         body: formData,
       });
-      if (!response.ok) throw new Error(section.dataset.actionError);
-
       const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.code === "invalid_content" ? data.error : section.dataset.actionError);
+      }
+
       progress.complete(Math.round(((index + 1) / totalChunks) * 100));
-      if (data.completed) appendMedia(section, data);
+      if (data.completed) {
+        appendMedia(section, data);
+        progress.finish();
+        status.textContent = section.dataset.uploadedLabel;
+      }
     }
   } catch (error) {
     progress.fail(error.message || section.dataset.actionError);
@@ -148,6 +209,18 @@ async function uploadFile(section, file) {
 
 function initializeMediaSection(section) {
   const gallery = section.querySelector("[data-media-gallery]");
+  for (const link of gallery.querySelectorAll("a[data-media-open]")) {
+    const kind = link.dataset.mediaKind;
+    const button = makeMediaOpenButton({
+      src: link.getAttribute("href"),
+      kind,
+      title: link.dataset.mediaTitle,
+      label: kind === "video" ? section.dataset.openVideoLabel : section.dataset.openImageLabel,
+    });
+    button.append(...link.childNodes);
+    link.replaceWith(button);
+  }
+
   gallery.addEventListener("click", async (event) => {
     const deleteButton = event.target.closest("[data-delete-url]");
     if (deleteButton) {
@@ -159,7 +232,14 @@ function initializeMediaSection(section) {
           headers: { "X-CSRFToken": csrfToken() },
         });
         if (!response.ok) throw new Error(section.dataset.actionError);
-        deleteButton.closest("figure")?.remove();
+        const figure = deleteButton.closest("figure");
+        const nextFocus = figure.nextElementSibling?.querySelector("[data-media-open]") ||
+          figure.previousElementSibling?.querySelector("[data-media-open]") ||
+          section.querySelector("[data-media-input]");
+        figure.remove();
+        gallery.querySelector("[data-media-empty]").hidden = Boolean(gallery.querySelector("figure"));
+        section.querySelector("[data-media-status]").textContent = section.dataset.removedLabel;
+        nextFocus?.focus();
       } catch (error) {
         window.alert(error.message || section.dataset.actionError);
       } finally {
@@ -168,8 +248,8 @@ function initializeMediaSection(section) {
       return;
     }
 
-    const media = event.target.closest("img, video");
-    if (media) showMedia(media, section.dataset.closeLabel);
+    const opener = event.target.closest("button[data-media-open]");
+    if (opener) showMedia(opener, section.dataset);
   });
 
   if (section.dataset.canEdit !== "true") return;

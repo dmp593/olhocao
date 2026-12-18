@@ -43,7 +43,9 @@ def offering_discount_line(offering, pet, *, source_activity_reservation=None):
     )
 
 
-def preview_activity_promotion(*, offering, pet, customer, code, source_activity_reservation=None):
+def preview_activity_promotion(
+    *, offering, pet, customer, code, source_activity_reservation=None, lock=False
+):
     return quote_promotion(
         code,
         customer=customer,
@@ -54,6 +56,7 @@ def preview_activity_promotion(*, offering, pet, customer, code, source_activity
                 source_activity_reservation=source_activity_reservation,
             ),
         ),
+        lock=lock,
     )
 
 

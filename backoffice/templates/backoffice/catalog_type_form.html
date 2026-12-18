@@ -5,8 +5,8 @@
 
 {% block backoffice_content %}
   {% url 'backoffice:catalog' as cancel_url %}
-  {% include "ui/breadcrumb.html" with url=cancel_url label=_("Catalog") only %}
-  <div class="mt-5">{% include "ui/page_header.html" with kicker=_("Catalog structure") title=_("Edit catalog type")|default:_("Create catalog type") subtitle=_("The name is commercial content. The operational model is the stable behavior used by reservations.") only %}</div>
+  {% include "ui/breadcrumb.html" with url=cancel_url label=_("Services and prices") only %}
+  <div class="mt-5">{% if object %}{% trans "Edit catalog type" as page_title %}{% else %}{% trans "Create catalog type" as page_title %}{% endif %}{% include "ui/page_header.html" with kicker=_("Catalog structure") title=page_title subtitle=_("The name is commercial content. The operational model is the stable behavior used by reservations.") only %}</div>
   <form method="post" enctype="multipart/form-data" class="ui-card mx-auto mt-8 max-w-5xl space-y-8">
     {% csrf_token %}{% include "ui/form_errors.html" with form=form only %}
     <fieldset><legend class="font-serif text-2xl font-bold text-primary-950">{% trans "Names and presentation" %}</legend><div class="mt-5 grid gap-5 md:grid-cols-2">{% for field in form %}{% if field.name == 'name_pt' or field.name == 'name_en' or field.name == 'slug' or field.name == 'description_pt' or field.name == 'description_en' or field.name == 'image' or field.name == 'image_alt_pt' or field.name == 'image_alt_en' %}{% include "ui/form_field.html" with field=field only %}{% endif %}{% endfor %}</div></fieldset>

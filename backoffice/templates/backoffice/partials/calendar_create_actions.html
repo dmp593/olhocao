@@ -1,0 +1,5 @@
+{% load i18n %}
+<div class="management-heading-actions">
+  <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:activity_session_create' %}?next={{ request.get_full_path|urlencode }}">{% trans "Create one session" %}</a>
+  <a class="ui-btn ui-btn-primary" href="{% url 'backoffice:session_series_create' %}?next={{ request.get_full_path|urlencode }}">{% include "icons/plus.html" with class="size-5" %}{% trans "New weekly schedule" %}</a>
+</div>

@@ -1,19 +1,24 @@
-{% extends 'layouts/public.html' %}
+{% extends "layouts/service_discovery.html" %}
 
 {% load static %}
 {% load i18n %}
 
-{% block title %}{% trans "About Us" %} · OlhóCão{% endblock %}
+{% block title %}{% trans "About Us" %} · Olhó Cão{% endblock %}
 
-{% block public_content %}
-<section id="about-us" class="relative py-16 bg-gradient-to-b from-primary-100 to-white overflow-hidden">
-    <!-- Background elements -->
-    <div class="absolute inset-0 opacity-10 pointer-events-none bg-paws bg-repeat bg-[length:150px_150px]"></div>
-    <div class="absolute -top-20 left-1/4 w-64 h-64 rounded-full bg-accent-500/10"></div>
-    <div class="absolute -bottom-20 right-1/4 w-64 h-64 rounded-full bg-accent-500/10"></div>
+{% block page_content %}
+<section id="about-us"{% if not is_customer %} class="relative overflow-hidden bg-gradient-to-b from-primary-100 to-white py-8 sm:py-12"{% endif %}>
+    {% if not is_customer %}
+        <div class="absolute inset-0 opacity-10 pointer-events-none bg-paws bg-repeat bg-[length:150px_150px]"></div>
+        <div class="absolute -top-20 left-1/4 w-64 h-64 rounded-full bg-accent-500/10"></div>
+        <div class="absolute -bottom-20 right-1/4 w-64 h-64 rounded-full bg-accent-500/10"></div>
+    {% endif %}
 
-    <div class="ui-container relative z-10">
-        {% include "ui/public_page_header.html" with eyebrow=site_settings.about_eyebrow title=site_settings.about_title subtitle=site_settings.about_subtitle icon="icons/paw.html" only %}
+    <div{% if not is_customer %} class="ui-container relative z-10"{% endif %}>
+        {% if is_customer %}
+            {% include "ui/page_header.html" with title=site_settings.about_title subtitle=site_settings.about_subtitle only %}
+        {% else %}
+            {% include "ui/public_page_header.html" with eyebrow=site_settings.about_eyebrow title=site_settings.about_title subtitle=site_settings.about_subtitle icon="icons/paw.html" only %}
+        {% endif %}
 
         <!-- History Section -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start mb-16">
@@ -30,13 +35,15 @@
                 <div class="overflow-hidden rounded-2xl border border-primary-200 bg-white shadow-sm">
                     <video class="block aspect-video w-full bg-black"
                         src="{% static 'frontoffice/about-us/facility.mp4' %}"
+                        poster="{% static 'frontoffice/about-us/facility-poster.webp' %}"
+                        aria-labelledby="facility-video-title"
                         playsinline
-                        preload="metadata"
+                        preload="none"
                         muted
                         controls></video>
                     <div class="p-5 sm:p-6">
                         <div class="text-primary-800">
-                            <h2 class="text-xl font-bold">{{ site_settings.facility_title }}</h2>
+                            <h2 id="facility-video-title" class="text-xl font-bold">{{ site_settings.facility_title }}</h2>
                             <p class="mt-2 leading-relaxed text-primary-600">{{ site_settings.facility_description }}</p>
                         </div>
                     </div>
@@ -58,12 +65,12 @@
         <!-- Trainers Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {% for member in team_members %}
-                {% include "frontoffice/partials/trainer.html" with name=member.name image_url=member.image_url image_alt=member.image_alt uploaded_image=member.image role=member.role description=member.description specialization=member.specialization only %}
+                {% include "frontoffice/partials/trainer.html" with name=member.name image_url=member.public_image_url image_alt=member.image_alt role=member.role description=member.description specialization=member.specialization only %}
             {% endfor %}
         </div>
 
         <!-- CTA -->
-        {% trans "Meet Our Team" as cta_text %}
+        {% trans "Contact us" as cta_text %}
         {% url "frontoffice:contact_us" as cta_url %}
         {% include "components/cta.html" with cta_url=cta_url cta_text=cta_text %}
     </div>

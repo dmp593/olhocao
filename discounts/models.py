@@ -254,6 +254,19 @@ class Promotion(models.Model):
         labels = dict(SaleChannel.choices)
         return [labels[value] for value in self.eligible_sale_channels if value in labels]
 
+    @property
+    def availability_state(self):
+        now = timezone.now()
+        if not self.is_active:
+            return "inactive"
+        if self.ends_at and self.ends_at <= now:
+            return "expired"
+        if self.starts_at and self.starts_at > now:
+            return "scheduled"
+        if self.max_redemptions and getattr(self, "active_use_count", 0) >= self.max_redemptions:
+            return "exhausted"
+        return "active"
+
     def __str__(self):
         return f"{self.code} · {self.name}"
 

@@ -1,16 +1,27 @@
+import re
 import shutil
+import warnings
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import FileResponse, HttpResponseForbidden, JsonResponse
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpResponse,
+    HttpResponseForbidden,
+    JsonResponse,
+    StreamingHttpResponse,
+)
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.http import content_disposition_header
+from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_protect
 from django.views.generic import View
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 from .models import BookingStay, BookingStayMedia
 
@@ -25,6 +36,7 @@ ALLOWED_MEDIA_TYPES = {
     ".webp": "image/webp",
 }
 MAX_CHUNKS = 200
+VIDEO_CONTENT_TYPES = {ALLOWED_MEDIA_TYPES[extension] for extension in (".mov", ".mp4", ".webm")}
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -97,7 +109,13 @@ class StayMediaUploadChunkView(LoginRequiredMixin, View):
 
         if not _content_matches_extension(final_path, extension):
             final_path.unlink(missing_ok=True)
-            return JsonResponse({"error": "file content is invalid"}, status=400)
+            return JsonResponse(
+                {
+                    "code": "invalid_content",
+                    "error": _("The file is invalid or damaged. Please choose another file."),
+                },
+                status=400,
+            )
 
         relative_path = final_path.relative_to(Path(settings.MEDIA_ROOT))
         media = BookingStayMedia.objects.create(
@@ -136,14 +154,116 @@ class StayMediaDownloadView(LoginRequiredMixin, View):
             media = media.filter(stay__booking__customer=customer) if customer else media.none()
         media = get_object_or_404(media)
 
-        response = FileResponse(
-            media.file.open("rb"),
-            content_type=media.content_type or "application/octet-stream",
-            as_attachment=False,
-            filename=media.original_filename or None,
-        )
+        try:
+            media_file = media.file.open("rb")
+        except (FileNotFoundError, IsADirectoryError, ValueError) as exc:
+            raise Http404 from exc
+
+        content_type = media.content_type or "application/octet-stream"
+        filename = media.original_filename or None
+        is_video = content_type in VIDEO_CONTENT_TYPES
+        try:
+            if request.method == "HEAD":
+                response = HttpResponse(content_type=content_type)
+                response["Content-Length"] = media_file.size
+                if disposition := content_disposition_header(False, filename):
+                    response["Content-Disposition"] = disposition
+                media_file.close()
+            elif is_video and "Range" in request.headers and "If-Range" not in request.headers:
+                # This endpoint does not publish a validator for conditional range requests.
+                response = _video_range_response(
+                    media_file, request.headers["Range"], content_type, filename
+                )
+            else:
+                response = FileResponse(media_file, content_type=content_type, filename=filename)
+        except FileNotFoundError as exc:
+            media_file.close()
+            raise Http404 from exc
+        except Exception:
+            media_file.close()
+            raise
+
+        if is_video:
+            response["Accept-Ranges"] = "bytes"
         response["Cache-Control"] = "private, no-store"
         return response
+
+
+def _video_range_response(media_file, header, content_type, filename):
+    size = media_file.size
+    try:
+        byte_range = _single_byte_range(header, size)
+    except ValueError:
+        media_file.close()
+        return HttpResponse(
+            status=416, headers={"Content-Range": f"bytes */{size}", "Content-Length": "0"}
+        )
+    if byte_range is None:
+        return FileResponse(media_file, content_type=content_type, filename=filename)
+
+    start, end = byte_range
+    length = end - start + 1
+    media_file.seek(start)
+    response = StreamingHttpResponse(
+        _FileRange(media_file, length),
+        status=206,
+        content_type=content_type,
+        headers={"Content-Range": f"bytes {start}-{end}/{size}", "Content-Length": str(length)},
+    )
+    if disposition := content_disposition_header(False, filename):
+        response["Content-Disposition"] = disposition
+    return response
+
+
+def _single_byte_range(header, size):
+    unit, _, value = header.partition("=")
+    if unit.strip().lower() != "bytes" or "," in value:
+        return None
+    match = re.fullmatch(r"([0-9]*)-([0-9]*)", value.strip())
+    if not match or size == 0:
+        raise ValueError("Invalid byte range")
+    start, end = match.groups()
+    if not start:
+        suffix_length = _bounded_byte_offset(end, size) if end else 0
+        if not suffix_length:
+            raise ValueError("Empty byte range")
+        return size - suffix_length, size - 1
+
+    first = _bounded_byte_offset(start, size)
+    last = _bounded_byte_offset(end, size - 1) if end else size - 1
+    if first > last:
+        raise ValueError("Unsatisfiable byte range")
+    return first, last
+
+
+def _bounded_byte_offset(value, maximum):
+    # Avoid converting arbitrarily large decimal strings to integers.
+    digits = value.lstrip("0")
+    if len(digits) > len(str(maximum)):
+        return maximum
+    return min(int(digits or "0"), maximum)
+
+
+class _FileRange:
+    def __init__(self, file, length):
+        self.file = file
+        self.length = length
+
+    def __iter__(self):
+        remaining = self.length
+        try:
+            while remaining:
+                data = self.file.read(min(remaining, 64 * 1024))
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+        finally:
+            self.close()
+
+    def close(self):
+        # Django also calls this if the response ends before streaming starts.
+        self.file.close()
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -167,12 +287,24 @@ def _content_matches_extension(path, extension):
             ".webp": {"WEBP"},
         }
         try:
-            with Image.open(path) as image:
-                actual_format = image.format
-                image.verify()
-        except (OSError, UnidentifiedImageError):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(path) as image:
+                    if image.format not in expected_formats[extension]:
+                        return False
+                    image.verify()
+                with Image.open(path) as image:
+                    image.load()
+        except (
+            OSError,
+            EOFError,
+            SyntaxError,
+            ValueError,
+            Image.DecompressionBombError,
+            Image.DecompressionBombWarning,
+        ):
             return False
-        return actual_format in expected_formats[extension]
+        return True
 
     with path.open("rb") as media_file:
         header = media_file.read(32)

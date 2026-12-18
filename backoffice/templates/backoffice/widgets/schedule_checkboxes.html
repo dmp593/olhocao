@@ -1,0 +1,10 @@
+{% load i18n %}
+{% if widget.optgroups %}
+  <div class="management-schedule-choices">
+    {% for group, options, index in widget.optgroups %}
+      {% for option in options %}{% include option.template_name with widget=option only %}{% endfor %}
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="ui-help">{% trans "No active trainers available." %}</p>
+{% endif %}

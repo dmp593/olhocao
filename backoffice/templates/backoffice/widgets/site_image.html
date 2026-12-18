@@ -1,0 +1,12 @@
+{% load i18n %}
+{% if widget.is_initial and not widget.required %}
+  <div class="management-site-clear-image">
+    <input type="checkbox" class="ui-checkbox" data-site-clear-image name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}"{% if widget.attrs.disabled %} disabled{% endif %}{% if widget.attrs.checked %} checked{% endif %}>
+    <label for="{{ widget.checkbox_id }}">{{ widget.clear_checkbox_label }}</label>
+  </div>
+{% endif %}
+<div class="management-site-file">
+  <input type="{{ widget.type }}" name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>
+  <label for="{{ widget.attrs.id }}" class="ui-btn ui-btn-secondary">{% trans "Choose image" %}</label>
+  <span data-preview-file-name></span>
+</div>

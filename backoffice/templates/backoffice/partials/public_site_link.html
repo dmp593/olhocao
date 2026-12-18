@@ -1,0 +1,5 @@
+{% load i18n %}
+<a class="ui-btn ui-btn-secondary" href="{{ public_url }}" target="_blank" rel="noopener">
+  {% include "icons/frame.html" with class="size-5" %}
+  {{ label|default:_("View public page") }}
+</a>

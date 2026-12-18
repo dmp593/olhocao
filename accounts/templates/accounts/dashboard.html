@@ -7,9 +7,26 @@
   {% url 'hotel:booking_stay' as book_hotel_url %}
   {% firstof user.first_name user.username as customer_name %}
   {% blocktranslate with name=customer_name asvar page_title %}Hello, {{ name }}{% endblocktranslate %}
-  {% include "ui/page_header.html" with kicker=_('Customer area') title=page_title subtitle=_('Everything about your dogs and services in one place.') action_url=book_hotel_url action_label=_('Book hotel') only %}
 
-  <div class="grid gap-6 lg:grid-cols-3">
+  {% include "ui/page_header.html" with title=page_title only %}
+
+  {% if not dogs %}
+    <section class="ui-card mb-6" aria-labelledby="first-dog-heading">
+      <h2 class="font-serif text-2xl font-bold text-primary-950" id="first-dog-heading">{% trans "Start with your dog" %}</h2>
+      <p class="mt-2 text-primary-600">{% trans "Add your dog's profile to book hotel, daycare or training." %}</p>
+      <a class="ui-btn ui-btn-primary mt-4" href="{% url 'pets:create' %}?return=overview">{% trans "Add your first dog" %}</a>
+    </section>
+    <section class="mb-6" aria-labelledby="explore-heading">
+      <h2 class="mb-3 font-serif text-xl font-bold text-primary-950" id="explore-heading">{% trans "Explore services" %}</h2>
+      <ul class="grid gap-3 sm:grid-cols-2" role="list">
+        <li><a href="{% url 'hotel:public' %}" class="ui-record-link font-bold text-primary-950">{% trans "Hotel" %}<span aria-hidden="true" class="ms-auto shrink-0">{% include "icons/chevron_right.html" with class="size-4" only %}</span></a></li>
+        <li><a href="{% url 'activities:offering_list' %}" class="ui-record-link font-bold text-primary-950">{% trans "Daycare and training" %}<span aria-hidden="true" class="ms-auto shrink-0">{% include "icons/chevron_right.html" with class="size-4" only %}</span></a></li>
+      </ul>
+    </section>
+  {% endif %}
+
+  <div class="customer-payment-flow grid gap-6 lg:grid-cols-3">
+    {% if dogs %}
     <section class="ui-card ui-dashboard-card" aria-labelledby="dashboard-dogs-title">
       <div class="flex items-center justify-between gap-3">
         <h2 id="dashboard-dogs-title" class="font-serif text-xl font-bold text-primary-950">{% trans "My dogs" %}</h2>
@@ -18,53 +35,81 @@
       <div class="my-4 flex-1 space-y-2">
         {% for dog in dogs %}
           <a href="{% url 'pets:detail' dog.pk %}" class="ui-record-link">
-            <span class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100">{% if dog.photo %}<img src="{{ dog.photo.url }}" alt="" class="size-full object-cover">{% else %}{% include "icons/paw.html" with class="size-5 text-primary-500" %}{% endif %}</span>
+            <span class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100">{% if dog.photo %}<img src="{{ dog.photo_url }}" alt="" class="size-full object-cover">{% else %}{% include "icons/paw.html" with class="size-5 text-primary-500" %}{% endif %}</span>
             <span><strong class="block text-primary-950">{{ dog.name }}</strong><span class="text-sm text-primary-600">{{ dog.breed }}</span></span>
             <span aria-hidden="true" class="ms-auto shrink-0 text-primary-600">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
           </a>
-        {% empty %}
-          <p class="text-sm text-primary-600">{% trans "Add your first dog to start making reservations." %}</p>
         {% endfor %}
       </div>
       <a class="ui-btn ui-btn-secondary w-full" href="{% url 'pets:create' %}">{% trans "Add dog" %}</a>
     </section>
 
-    <section class="ui-card ui-dashboard-card" aria-labelledby="dashboard-bookings-title">
+    {% endif %}
+
+    {% if dogs or bookings %}
+    <section class="ui-card ui-dashboard-card {% if bookings.0.status == 'pending' %}order-first{% endif %}" aria-labelledby="dashboard-bookings-title">
       <div class="flex items-center justify-between gap-3">
         <h2 id="dashboard-bookings-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Hotel bookings" %}</h2>
-        <a class="ui-link shrink-0 py-1 text-sm" href="{% url 'hotel:booking_list' %}">{% trans "View all" context "hotel bookings" %}<span class="sr-only"> · {% trans "Hotel bookings" %}</span></a>
+        {% if bookings %}<a class="ui-link shrink-0 py-1 text-sm" href="{% url 'hotel:booking_list' %}">{% trans "View all" context "hotel bookings" %}<span class="sr-only"> · {% trans "Hotel bookings" %}</span></a>{% endif %}
       </div>
       <div class="my-4 flex-1 space-y-2">
         {% for booking in bookings %}
           <a href="{% url 'hotel:booking_detail' booking.pk %}" class="ui-record-link">
             <span class="min-w-0 flex-1"><span class="flex flex-wrap items-center justify-between gap-2"><strong>{% trans "Booking" %} #{{ booking.pk }}</strong>{% include "hotel/partials/booking_status.html" with booking=booking only %}</span>
             <span class="mt-1 block text-sm text-primary-600">{% for stay in booking.stays.all %}{{ stay.pet.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
-            {% if booking.earliest_start_date %}<span class="mt-1 block text-sm text-primary-600">{{ booking.earliest_start_date|date:"SHORT_DATE_FORMAT" }} – {{ booking.latest_end_date|date:"SHORT_DATE_FORMAT" }}</span>{% endif %}</span>
+            {% if booking.earliest_start_date %}<span class="mt-1 block text-sm text-primary-600">{{ booking.earliest_start_date|date:"SHORT_DATE_FORMAT" }} – {{ booking.latest_end_date|date:"SHORT_DATE_FORMAT" }}</span>{% endif %}{% if booking.customer_payment.reason %}<span class="mt-1 block text-sm text-primary-600">{{ booking.customer_payment.reason }}</span>{% endif %}</span>
             <span aria-hidden="true" class="ms-auto shrink-0 text-primary-600">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
           </a>
+          {% for stay in booking.stays.all %}
+            {% if stay.has_published_media %}{% include "hotel/partials/booking_stay_photo_link.html" with stay=stay only %}{% endif %}
+          {% endfor %}
+          {% if booking.customer_payment.action_url %}
+            <a class="ui-btn ui-btn-secondary mb-2" href="{{ booking.customer_payment.action_url }}">{{ booking.customer_payment.action_label }}</a>
+          {% endif %}
         {% empty %}
           <p class="text-sm text-primary-600">{% trans "You do not have any hotel bookings yet." %}</p>
         {% endfor %}
-      </div>
-    </section>
 
+      </div>
+      {% if dogs %}<a class="ui-btn ui-btn-secondary w-full" href="{{ book_hotel_url }}">{% trans "Book hotel" %}</a>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if dogs or services or next_reservation %}
     <section class="ui-card ui-dashboard-card" aria-labelledby="dashboard-services-title">
       <div class="flex items-center justify-between gap-3">
-        <h2 id="dashboard-services-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Daycare and training" %}</h2>
-        <a class="ui-link shrink-0 py-1 text-sm" href="{% url 'activities:portal' %}">{% trans "Manage" %}</a>
+        <h2 id="dashboard-services-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Plans and sessions" %}</h2>
+        {% if services %}<a class="ui-link shrink-0 py-1 text-sm" href="{% url 'activities:portal' %}">{% trans "Manage" %}</a>{% endif %}
       </div>
       <div class="my-4 flex-1 space-y-2">
-        {% for service in services %}
-          <a href="{% url 'activities:portal' %}#plan-{{ service.pk }}" class="ui-record-link">
-            <span class="min-w-0 flex-1"><span class="flex flex-wrap items-center justify-between gap-2"><strong>{{ service.item_name_snapshot }}</strong><span class="ui-badge {% if service.has_access %}ui-badge-success{% else %}ui-badge-neutral{% endif %}">{{ service.get_status_display }}</span></span>
-            <span class="mt-1 block text-sm text-primary-600">{{ service.pet.name }}</span></span>
-            <span aria-hidden="true" class="ms-auto shrink-0 text-primary-600">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
+        {% if next_reservation %}
+          <a class="ui-record-link" href="{% url 'activities:portal' %}#upcoming-sessions-heading">
+            <span class="min-w-0 flex-1">
+              <strong class="block text-primary-950">{% trans "Next session" %}</strong>
+              <span class="mt-1 block text-sm text-primary-800">{{ next_reservation.session.title }} · {{ next_reservation.pet.name }}</span>
+              <time class="mt-1 block text-sm text-primary-600" datetime="{{ next_reservation.session.starts_at|date:'c' }}">{{ next_reservation.session.starts_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+            </span>
+            <span aria-hidden="true" class="shrink-0">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
           </a>
+        {% endif %}
+        {% for service in services %}
+          <div class="rounded-xl border border-primary-100 p-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <a class="ui-link text-sm" href="{% url 'activities:portal' %}#plan-{{ service.pk }}">{{ service.display_name }}</a>
+              {% include "activities/includes/plan_status.html" with entitlement=service only %}
+            </div>
+            <p class="mt-1 text-sm text-primary-600">{{ service.pet.name }}</p>
+            {% if service.booking_url %}
+              <p class="mt-1 text-sm font-bold text-primary-800">{% include "activities/includes/plan_allowance.html" with entitlement=service only %}</p>
+              <a class="ui-btn ui-btn-primary mt-3" href="{{ service.booking_url }}">{% trans "Book a session" %}</a>
+            {% endif %}
+          </div>
         {% empty %}
           <p class="text-sm text-primary-600">{% trans "You do not have any daycare or training services yet." %}</p>
         {% endfor %}
       </div>
-      <a class="ui-btn ui-btn-secondary w-full" href="{% url 'activities:offering_list' %}">{% trans "Explore services" %}</a>
+      <a class="ui-btn ui-btn-secondary w-full" href="{% url 'activities:offering_list' %}">{% trans "Explore daycare and training" %}</a>
     </section>
+    {% endif %}
   </div>
 {% endblock %}

@@ -4,7 +4,7 @@
 {% block title %}{% trans "Cancel reservation" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% include "ui/breadcrumb.html" with url=return_url label=_("Daycare and training") only %}
+  {% include "ui/breadcrumb.html" with url=return_url label=_("Back") only %}
   <div class="mt-5">
     {% include "ui/page_header.html" with kicker=_("Customer care") title=_("Cancel activity reservation") subtitle=reservation.pet.name only %}
   </div>

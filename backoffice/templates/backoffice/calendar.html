@@ -1,8 +1,116 @@
-{% extends "layouts/backoffice.html" %}{% load i18n %}
-{% block title %}{% trans "Activity calendar" %} | Olhó Cão{% endblock %}
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Schedule and sessions" %} | Olhó Cão{% endblock %}
+
+{% block management_messages %}{% include "components/messages.html" with messages=calendar_page_messages message_spacing="mb-5" %}{% endblock %}
+
 {% block backoffice_content %}
-  {% url 'backoffice:activity_session_create' as create_url %}{% include "ui/page_header.html" with kicker=_("Operations") title=_("Activity calendar") subtitle=_("Concrete ATL days and timed training sessions, with snapshotted capacity and assigned trainers.") action_url=create_url action_label=_("Create one session") only %}{% include "backoffice/partials/operations_subnav.html" %}
-  <div class="mb-6 flex flex-wrap items-center justify-between gap-3"><a class="ui-btn ui-btn-secondary" href="?from={{ previous_date|date:'Y-m-d' }}">{% include "icons/chevron_left.html" with class="size-5" %}<span>{% trans "Previous 6 weeks" %}</span></a><strong>{{ start_date|date:"DATE_FORMAT" }} — {{ end_date|date:"DATE_FORMAT" }}</strong><a class="ui-btn ui-btn-secondary" href="?from={{ next_date|date:'Y-m-d' }}"><span>{% trans "Next 6 weeks" %}</span>{% include "icons/chevron_right.html" with class="size-5" %}</a></div>
-  {% if closures %}<div class="ui-alert ui-alert-warning mb-6"><strong>{% trans "Closures in this period:" %}</strong> {% for closure in closures %}{{ closure.name }} ({{ closure.starts_at|date:"d/m" }}–{{ closure.ends_at|date:"d/m" }}){% if not forloop.last %}; {% endif %}{% endfor %}</div>{% endif %}
-  {% if sessions %}<div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">{% for session in sessions %}<article class="ui-card flex h-full flex-col"><div class="flex items-start justify-between gap-3"><div><span class="ui-badge {% if session.is_cancelled %}ui-badge-danger{% else %}ui-badge-info{% endif %}">{{ session.catalog_type.name }}</span><h2 class="mt-3 text-xl font-bold text-primary-950">{{ session.title }}</h2></div><span class="ui-badge {% if session.booked_places >= session.capacity %}ui-badge-danger{% elif session.booked_places|add:session.booked_places >= session.capacity %}ui-badge-warning{% else %}ui-badge-success{% endif %}">{{ session.booked_places }}/{{ session.capacity }}</span></div><p class="mt-4 font-bold">{{ session.starts_at|date:"l, d F Y" }}</p><p class="text-primary-600">{% if session.is_full_day %}{% trans "Full day" %}{% else %}{{ session.starts_at|date:"H:i" }}–{{ session.ends_at|date:"H:i" }}{% endif %}</p><div class="mt-4 flex flex-wrap gap-2">{% for trainer in session.trainers.all %}<span class="ui-badge ui-badge-neutral">{{ trainer.name }}</span>{% empty %}<span class="text-sm text-primary-500">{% trans "No trainer required" %}</span>{% endfor %}</div><div class="mt-auto pt-5"><a class="ui-btn ui-btn-secondary w-full" href="{% url 'backoffice:activity_session_edit' session.pk %}">{% trans "Review session" %}</a></div></article>{% endfor %}</div>{% else %}{% include "ui/empty_state.html" with title=_("No sessions in this period") description=_("Create a weekly schedule to generate sessions automatically, or add one exceptional session.") action_url=create_url action_label=_("Create one session") only %}{% endif %}
+  <header class="management-page-heading management-calendar-page-heading">
+    <h1 class="ui-title">{% trans "Schedule and sessions" %}</h1>
+    <div class="management-calendar-wide-tools">{% include "backoffice/partials/calendar_create_actions.html" %}</div>
+  </header>
+
+  <div class="management-calendar-wide-tools">{% include "backoffice/partials/operations_subnav.html" %}</div>
+
+  <section class="management-catalog" aria-labelledby="calendar-range-title">
+    <div class="management-calendar-range">
+      <h2 class="management-extra-title" id="calendar-range-title">{{ start_date|date:"j M Y" }} – {{ end_date|date:"j M Y" }}</h2>
+      <nav class="management-calendar-period-nav" aria-labelledby="calendar-range-title">
+        {% if previous_url %}
+          <a class="ui-btn ui-btn-secondary ui-btn-compact" href="{{ previous_url }}">{% include "icons/chevron_left.html" with class="size-4" %}<span class="management-calendar-period-wide">{% trans "Previous 6 weeks" %}</span><span class="management-calendar-period-compact">{% trans "Previous" %}<span class="sr-only"> · {% trans "6 weeks" %}</span></span></a>
+        {% endif %}
+        <a class="ui-btn ui-btn-ghost ui-btn-compact" href="{{ today_url }}">{% trans "Today" %}</a>
+        {% if next_url %}
+          <a class="ui-btn ui-btn-secondary ui-btn-compact" href="{{ next_url }}"><span class="management-calendar-period-wide">{% trans "Next 6 weeks" %}</span><span class="management-calendar-period-compact">{% trans "Next" context "calendar period" %}<span class="sr-only"> · {% trans "6 weeks" %}</span></span>{% include "icons/chevron_right.html" with class="size-4" %}</a>
+        {% endif %}
+      </nav>
+    </div>
+
+    <div class="management-calendar-disclosures">
+      <details class="management-calendar-disclosure"{% if filter_form.errors %} open{% endif %}>
+        <summary>{% trans "Filters" %}</summary>
+        <form method="get" class="management-directory-toolbar management-calendar-toolbar">
+          {% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+          <div class="management-heading-actions">
+            <button type="submit" class="ui-btn ui-btn-secondary">{% trans "Show schedule" %}</button>
+          </div>
+        </form>
+      </details>
+
+      {% if week_sections|length > 1 %}
+        <details class="management-calendar-disclosure management-calendar-week-jumps">
+          <summary id="calendar-week-picker">{% trans "Jump to a week" %}</summary>
+          <ul class="mt-2 flex flex-wrap gap-2" role="list">
+            {% for week in week_sections %}
+              <li><a class="ui-btn ui-btn-secondary" href="#{{ week.anchor }}">
+                <span>{% include "backoffice/partials/calendar_week_dates.html" with week=week only %}</span>
+              </a></li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+
+      <details class="management-calendar-disclosure management-calendar-compact-tools">
+        <summary>{% trans "Manage schedule" %}</summary>
+        <div class="management-calendar-tool-links">
+          {% include "backoffice/partials/operations_subnav.html" %}
+          {% include "backoffice/partials/calendar_create_actions.html" %}
+        </div>
+      </details>
+    </div>
+
+    {% if closures %}
+      <div class="ui-alert ui-alert-warning mx-4 mb-4"><strong>{% trans "Closures in this period:" %}</strong>
+        <ul class="mt-1">
+          {% for closure in closures %}<li>{{ closure.name }} · {{ closure.starts_at|date:"d/m" }}–{{ closure.ends_at|date:"d/m" }}</li>{% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% for week in week_sections %}
+      <section class="management-calendar-week-section" id="{{ week.anchor }}" tabindex="-1" aria-labelledby="{{ week.anchor }}-title">
+        <header class="management-calendar-week-heading">
+          <h3 class="font-bold" id="{{ week.anchor }}-title">{% include "backoffice/partials/calendar_week_dates.html" with week=week only %}</h3>
+          {% if week_sections|length > 1 and not forloop.first %}
+            <a class="ui-btn ui-btn-ghost" href="#calendar-week-picker">{% trans "Back to week selection" %}</a>
+          {% endif %}
+        </header>
+        <div class="management-calendar-week{% if week.is_partial %} management-calendar-week-partial{% endif %}">
+          {% for day in week.days %}
+            {% if day %}<section class="management-calendar-day{% if not day.sessions %} management-calendar-day-empty{% endif %}" aria-label="{{ day.date|date:'l, d F Y' }}">
+              <h4>{{ day.date|date:"D d/m" }}</h4>
+              <div class="management-calendar-slots">
+                {% for session in day.sessions %}
+                  <div class="management-calendar-slot-entry" id="{{ session.calendar_anchor }}" tabindex="-1" role="group" aria-labelledby="{{ session.calendar_anchor }}-title">
+                    {% include "components/messages.html" with messages=session.calendar_messages inline_messages=True message_spacing="mb-2 text-sm" %}
+                    <a class="management-calendar-slot" data-workflow="{{ session.catalog_type.workflow }}" href="{% url 'backoffice:activity_session_detail' session.pk %}?next={{ request.get_full_path|urlencode }}">
+                      <span class="management-session-time">{{ session.starts_at|date:"H:i" }}–{{ session.ends_at|date:"H:i" }}</span>
+                      <strong id="{{ session.calendar_anchor }}-title">{{ session.title }}</strong>
+                      <span>{{ session.catalog_type.name }}{% if session.is_full_day %} · {% trans "Full day" %}{% endif %}</span>
+                      {% if session.is_cancelled %}<span class="ui-badge ui-badge-danger">{% trans "Cancelled" %}</span>
+                      {% else %}
+                        <span class="management-calendar-slot-count">
+                          {% if session.participant_count %}{% blocktranslate count count=session.participant_count %}{{ count }} participant{% plural %}{{ count }} participants{% endblocktranslate %}{% else %}{% trans "No participants" %}{% endif %}
+                          · {% if session.has_ended %}{% trans "Finished" %}{% elif session.has_started %}{% trans "In progress" %}{% elif session.open_places %}{% blocktranslate count count=session.open_places %}{{ count }} place available{% plural %}{{ count }} places available{% endblocktranslate %}{% else %}{% trans "Full" %}{% endif %}
+                        </span>
+                      {% endif %}
+                      {% if session.trainers.all %}
+                        <span>{% for trainer in session.trainers.all %}{{ trainer.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                      {% endif %}
+                      <span class="management-calendar-slot-action">{% trans "View session" %}{% include "icons/chevron_right.html" with class="size-4" %}</span>
+                    </a>
+                  </div>
+                {% empty %}<span class="management-no-session">{% trans "No sessions" %}</span>{% endfor %}
+              </div>
+            </section>{% endif %}
+          {% endfor %}
+        </div>
+      </section>
+    {% empty %}
+      <div class="management-catalog-empty">
+        <h2>{% trans "No sessions in this period" %}</h2><p>{% trans "Create a weekly schedule to generate sessions automatically, or add one exceptional session." %}</p>
+      </div>
+    {% endfor %}
+  </section>
 {% endblock %}

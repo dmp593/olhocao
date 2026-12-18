@@ -2,13 +2,20 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView
+from django.core.exceptions import ValidationError
+from django.db.models import Case, IntegerField, Value, When
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView, UpdateView
 
 from accounts.forms import SignUpForm, UserChangeForm
+from activities.customer_payments import customer_payment, with_customer_payment_history
+from activities.models import ActivityReservation, ReservationStatus
+from activities.services.booking_availability import partition_customer_plans, with_credit_balance
+from hotel.customer_bookings import customer_booking_payment, with_customer_booking_payment
 
 
 class RoleAwareLoginView(LoginView):
@@ -19,7 +26,7 @@ class RoleAwareLoginView(LoginView):
         if requested_destination:
             return requested_destination
         if self.request.user.is_staff:
-            return reverse("backoffice:dashboard")
+            return reverse("backoffice:overview")
         return reverse("accounts:dashboard")
 
 
@@ -40,13 +47,14 @@ def signup_view(request):
     if request.method == "POST":
         form = SignUpForm(request.POST)
         if form.is_valid():
-            user = form.save()
-            login(request, user)
-
-            success_msg = _("Welcome") + f", {user.get_full_name()}"
-            messages.success(request, success_msg)
-
-            return redirect(next_url or reverse("accounts:dashboard"))
+            try:
+                user = form.save()
+            except ValidationError as exc:
+                form.add_error("email", exc)
+            else:
+                login(request, user)
+                messages.success(request, _("Account created."))
+                return redirect(next_url or reverse("accounts:dashboard"))
     else:
         form = SignUpForm()
     return render(request, "accounts/signup.html", {"form": form, "next": next_url})
@@ -61,6 +69,11 @@ class UserChangeView(LoginRequiredMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.request.user
 
+    def get_template_names(self):
+        if self.request.user.is_staff:
+            return ["backoffice/user_form.html"]
+        return super().get_template_names()
+
     def get_initial(self):
         user = self.get_object()
         data = super().get_initial()
@@ -72,7 +85,11 @@ class UserChangeView(LoginRequiredMixin, UpdateView):
         return data
 
     def form_valid(self, form):
-        form.save()
+        try:
+            self.object = form.save()
+        except ValidationError as exc:
+            form.add_error("email", exc)
+            return self.form_invalid(form)
         return redirect(self.get_success_url())
 
 
@@ -91,7 +108,7 @@ class CustomerDashboardView(LoginRequiredMixin, TemplateView):
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and request.user.is_staff:
-            return redirect("backoffice:dashboard")
+            return redirect("backoffice:overview")
         if request.user.is_authenticated and not hasattr(request.user, "customer_profile"):
             messages.info(request, _("Complete your account details to continue."))
             return redirect("accounts:user_change")
@@ -101,15 +118,52 @@ class CustomerDashboardView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         customer = self.request.user.customer_profile
 
+        plans = with_credit_balance(
+            customer.service_entitlements.select_related(
+                "customer",
+                "pet",
+                "offering__catalog_offer__catalog_type",
+            ).order_by("-created_at", "-pk")
+        )
+        active_plans, other_plans = partition_customer_plans(
+            with_customer_payment_history(plans), customer
+        )
+        services = (active_plans + other_plans)[:3]
+        now = timezone.now()
+        for service in services:
+            service.customer_payment = customer_payment(service, self.request.user, now=now)
+
+        bookings = list(
+            with_customer_booking_payment(customer.bookings).order_by(
+                Case(
+                    When(status="pending", then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                ),
+                "-created_at",
+            )[:3]
+        )
+        today = timezone.localdate(now)
+        for booking in bookings:
+            booking.customer_payment = customer_booking_payment(booking, today=today)
+
+        next_reservation = (
+            ActivityReservation.objects.filter(
+                entitlement__customer=customer,
+                status=ReservationStatus.BOOKED,
+                session__starts_at__gt=now,
+                session__is_cancelled=False,
+            )
+            .select_related("session", "pet")
+            .order_by("session__starts_at", "pk")
+            .first()
+        )
         context.update(
             {
                 "dogs": customer.pets.filter(deleted_at__isnull=True).order_by("name")[:4],
-                "bookings": customer.bookings.prefetch_related("stays__pet").order_by(
-                    "-created_at"
-                )[:3],
-                "services": customer.service_entitlements.select_related(
-                    "pet", "offering__catalog_offer__catalog_item"
-                ).order_by("-created_at")[:3],
+                "bookings": bookings,
+                "services": services,
+                "next_reservation": next_reservation,
             }
         )
         return context

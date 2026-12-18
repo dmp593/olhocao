@@ -1,0 +1,187 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Payments" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  <header class="management-page-heading">
+    <div>
+      <h1 class="ui-title">{% trans "Payments" %}</h1>
+      <p class="ui-subtitle">{% trans "Review charges, refunds and fiscal documents in one place." %}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if rejection_page or webhook_page %}
+        <a class="ui-btn ui-btn-secondary" href="#payments-register-title">{% trans "Go to payment register" %}</a>
+      {% endif %}
+      <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:subscriptions' %}">
+        {% include "icons/calendar.html" with class="size-5" %}
+        {% trans "Subscriptions" %}
+      </a>
+    </div>
+  </header>
+
+  {% if rejection_page %}
+    <details id="fiscal-rejections" class="management-payment-panel mb-3"{% if request.GET.rejection_page %} open{% endif %}>
+      <summary id="fiscal-rejections-title" class="cursor-pointer px-3 py-3 sm:px-5">
+        <span class="font-semibold">{% trans "TOConline validation rejections" %}</span>
+        <span class="management-payment-badge management-payment-badge-warning">{% trans "Needs attention" %} · {{ rejection_page.paginator.count }}</span>
+      </summary>
+      <div class="management-payment-toolbar">
+        <p>{% trans "An administrator must confirm that TOConline issued no document before authorizing a retry." %}</p>
+        {% if request.user.is_superuser %}
+          <a class="ui-btn ui-btn-secondary ui-btn-compact" href="{% url 'admin:hotel_fiscalsubmissionrejection_changelist' %}">{% trans "View rejection history" %}</a>
+        {% endif %}
+      </div>
+      <ul class="management-payment-list">
+        {% for rejection in rejection_page %}
+          <li class="management-payment-row">
+            <div class="management-payment-title">
+              <strong>{{ rejection.document_type }} · {{ rejection.reference }}</strong>
+              <small>#{{ rejection.pk }}</small>
+            </div>
+            <time datetime="{{ rejection.rejected_at|date:'c' }}">{{ rejection.rejected_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if rejection_page.has_other_pages %}
+        <nav class="management-catalog-filters" aria-label="{% trans 'TOConline validation rejections' %}">
+          {% if rejection_page.has_previous %}
+            <a href="{% querystring rejection_page=rejection_page.previous_page_number %}#fiscal-rejections-title">{% trans "Back" %}</a>
+          {% endif %}
+          {% if rejection_page.has_next %}
+            <a href="{% querystring rejection_page=rejection_page.next_page_number %}#fiscal-rejections-title">{% trans "Earlier rejections" %}</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </details>
+  {% endif %}
+
+  {% if webhook_page %}
+    <details id="easypay-webhook-failures" class="management-payment-panel mb-3"{% if request.GET.webhook_page %} open{% endif %}>
+      <summary id="easypay-webhook-failures-title" class="cursor-pointer px-3 py-3 sm:px-5">
+        <span class="font-semibold">{% trans "Easypay notifications needing attention" %}</span>
+        <span class="management-payment-badge management-payment-badge-warning">{% blocktrans count counter=webhook_page.paginator.count %}{{ counter }} notification requires attention{% plural %}{{ counter }} notifications require attention{% endblocktrans %}</span>
+      </summary>
+      <ul class="management-payment-list">
+        {% for notification in webhook_page %}
+          <li class="management-payment-row">
+            <div class="management-payment-title">
+              <strong>#{{ notification.pk }} · {{ notification.event_type }}</strong>
+              <small>{{ notification.reference }}</small>
+            </div>
+            <div class="management-payment-customer">{{ notification.provider_id }}</div>
+            <div class="management-payment-status">
+              <span class="management-payment-badge management-payment-badge-warning">
+                {% if notification.lease_until and notification.lease_until <= webhook_checked_at %}
+                  {% trans "Processing was interrupted" %}
+                {% elif notification.last_failure %}
+                  {{ notification.get_last_failure_display }}
+                {% else %}
+                  {% trans "Waiting for processing for over 5 minutes" %}
+                {% endif %}
+              </span>
+              {% if notification.process_after and notification.process_after > webhook_checked_at %}
+                <small>{% trans "Automatic retry scheduled" %}</small>
+              {% elif not notification.process_after %}
+                <small>{% trans "Review and retry from the server after resolving the cause." %}</small>
+              {% endif %}
+            </div>
+            <small>{% blocktrans count attempts=notification.attempts %}{{ attempts }} attempt{% plural %}{{ attempts }} attempts{% endblocktrans %}</small>
+            <time datetime="{{ notification.received_at|date:'c' }}">{{ notification.received_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if webhook_page.has_other_pages %}
+        <nav class="management-catalog-filters" aria-label="{% trans 'Easypay notifications' %}">
+          {% if webhook_page.has_previous %}
+            <a href="{% querystring webhook_page=webhook_page.previous_page_number %}#easypay-webhook-failures-title">{% trans "Newer notifications" %}</a>
+          {% endif %}
+          {% if webhook_page.has_next %}
+            <a href="{% querystring webhook_page=webhook_page.next_page_number %}#easypay-webhook-failures-title">{% trans "Earlier notifications" %}</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </details>
+  {% endif %}
+
+  <section class="management-payment-panel" aria-labelledby="payments-register-title">
+    <div class="management-payment-toolbar">
+      <div>
+        <h2 id="payments-register-title" tabindex="-1">{% trans "Payment register" %}</h2>
+        <p>{% blocktrans count counter=paginator.count %}{{ counter }} movement{% plural %}{{ counter }} movements{% endblocktrans %}</p>
+        <p class="mt-1">{% trans "A booking or purchase can have several movements, including refunds. Review opens the record without clearing the alert." %}</p>
+      </div>
+      <nav class="management-catalog-filters" aria-label="{% trans 'Payment views' %}">
+        <a href="{% querystring state=None page=None %}" {% if not filter_form.state.value %}aria-current="true"{% endif %}>{% trans "All movements" %}</a>
+        <a href="{% querystring state='attention' page=None %}" {% if filter_form.state.value == 'attention' %}aria-current="true"{% endif %}>{% trans "Needs attention" %}</a>
+      </nav>
+    </div>
+    <form method="get" class="management-payment-filters">
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="min-w-0 flex-1 basis-48">{% include "ui/form_field.html" with field=filter_form.q only %}</div>
+        <button type="submit" class="ui-btn ui-btn-primary">{% trans "Search" %}</button>
+      </div>
+      <div class="mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
+        <details class="min-w-0 flex-1"{% if show_advanced_filters %} open{% endif %}>
+          <summary class="w-fit cursor-pointer font-bold">{% trans "More filters" %}</summary>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {% include "ui/form_field.html" with field=filter_form.type only %}
+            {% include "ui/form_field.html" with field=filter_form.state only %}
+            {% include "ui/form_field.html" with field=filter_form.start only %}
+            {% include "ui/form_field.html" with field=filter_form.end only %}
+          </div>
+          <button type="submit" class="ui-btn ui-btn-secondary mt-3">{% trans "Apply filters" %}</button>
+        </details>
+        {% if filter_form.is_bound %}<a class="management-text-link" href="{% url 'backoffice:payments' %}">{% trans "Clear filters" %}</a>{% endif %}
+      </div>
+    </form>
+
+    {% if rows %}
+      <div class="management-payment-row management-payment-labels" aria-hidden="true">
+        <span>{% trans "Movement" %}</span><span>{% trans "Customer" %}</span><span>{% trans "Amount" %}</span><span>{% trans "Status" %}</span><span></span>
+      </div>
+      <ul class="management-payment-list">
+        {% for row in rows %}
+          <li class="management-payment-row">
+            <div class="management-payment-title">
+              <small>{{ row.type_label }}{% if row.is_refund %} <span aria-hidden="true">·</span> {% trans "Refund" %}{% elif row.move_source == "cycle_charge" %} <span aria-hidden="true">·</span> {% trans "Billing cycle" %}{% elif row.move_source == "subscription_operation" %} <span aria-hidden="true">·</span> {% trans "Subscription change" %}{% elif row.move_source == "subscription_capture_review" %} <span aria-hidden="true">·</span> {% trans "Capture review" %}{% endif %}</small>
+              <a href="{{ row.detail }}">{{ row.title }}</a>
+              {% if row.reference %}<small>{{ row.reference }}</small>{% endif %}
+              {% if row.move_at %}<small><time datetime="{{ row.move_at|date:'c' }}">{{ row.move_at|date:"j M Y" }}</time></small>{% endif %}
+            </div>
+            <div class="management-payment-customer">{{ row.move_customer }}</div>
+            <div class="management-payment-amount">
+              {% if row.move_amount is not None %}
+                <data value="{{ row.move_amount|floatformat:'2u' }}">{{ row.move_amount|floatformat:2 }} {% if row.move_currency == 'EUR' %}€{% else %}{{ row.move_currency }}{% endif %}</data>
+              {% else %}
+                <span aria-label="{% trans 'Amount unavailable' %}">—</span>
+              {% endif %}
+            </div>
+            <div class="management-payment-status">
+              <span class="management-payment-badge management-payment-badge-{{ row.tone }}">{{ row.state_label }}</span>
+              {% if row.issue_label %}<small>{{ row.issue_label }}</small>{% endif %}
+              {% if row.document_label and row.move_document != "issued" %}<small>{{ row.document_label }}</small>{% endif %}
+            </div>
+            <div class="management-payment-actions">
+              <a class="ui-btn {% if row.move_rank < 2 %}ui-btn-primary{% else %}ui-btn-secondary{% endif %} max-w-full whitespace-normal text-center" href="{{ row.detail }}">{% if row.move_rank < 3 %}{% if row.is_refund %}{% trans "Review refund" %}{% else %}{% trans "Review" %}{% endif %}{% else %}{% trans "Details" %}{% endif %}<span class="sr-only"> {{ row.title }}</span></a>
+              {% if row.pdf %}<a class="management-text-link" href="{{ row.pdf }}">{% trans "PDF" %}<span class="sr-only"> {{ row.title }}</span></a>{% endif %}
+            </div>
+            <details class="management-payment-help">
+              <summary>{% if row.move_rank < 3 %}{% trans "What should I do?" %}{% else %}{% trans "What does this mean?" %}{% endif %}<span class="sr-only"> · {{ row.title }} · {{ row.state_label }}</span></summary>
+              <div class="management-payment-help-copy">
+                <p>{{ row.payment_help }}</p>
+                {% if row.fiscal_help %}<p>{{ row.fiscal_help }}</p>{% endif %}
+              </div>
+            </details>
+          </li>
+        {% endfor %}
+      </ul>
+    {% elif not filter_form.errors %}
+      <div class="management-catalog-empty">
+        <h3>{% trans "No payments match these filters" %}</h3>
+        <p>{% trans "Clear a filter or search a different name or reference." %}</p>
+      </div>
+    {% endif %}
+  </section>
+  {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+{% endblock %}

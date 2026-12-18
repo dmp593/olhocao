@@ -1,9 +1,12 @@
 {% extends "layouts/backoffice.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% if object %}{% trans "Review session" %}{% else %}{% trans "Schedule session" %}{% endif %} | Olhó Cão{% endblock %}
 
+{% block scripts %}{{ block.super }}<script src="{% static 'js/backoffice/schedule_level_choices.js' %}" defer></script>{% endblock %}
+
 {% block backoffice_content %}
+  {% include "ui/breadcrumb.html" with url=return_url label=_("Back") only %}
   {% trans "Operations" as kicker %}
   {% if object %}
     {% trans "Review activity session" as page_title %}
@@ -16,24 +19,35 @@
   {% include "backoffice/partials/operations_subnav.html" %}
 
   <div class="ui-card mx-auto max-w-3xl">
-    <form method="post" class="space-y-6">
+    {% if object and not object.is_cancelled %}
+      <p class="mb-5 text-sm font-bold text-primary-800">
+        {% blocktranslate with free=object.available_places capacity=object.capacity %}Free places {{ free }}/{{ capacity }}{% endblocktranslate %}
+      </p>
+    {% endif %}
+    <form method="post" class="space-y-6" data-schedule-form>
       {% csrf_token %}
-      {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <input type="hidden" name="next" value="{{ return_url }}">
+      {% if form.edit_revision %}{{ form.edit_revision }}{% endif %}
+      {% include "ui/form_errors.html" with form=form only %}
+      {% if form.edit_revision.errors %}
+        <p><a class="ui-link" href="{{ request.path }}">{% trans "Reload session details" %}</a></p>
+      {% endif %}
       <div class="grid gap-5 md:grid-cols-2">
-        {% for field in form %}
-          {% if field.name == "notes" or field.name == "override_reason" %}
+        {% for field in form.visible_fields %}
+          {% if field.name == "eligible_levels" or field.name == "trainers" %}
+            {% include "backoffice/partials/schedule_choice_field.html" with field=field wrapper_class="md:col-span-2" only %}
+          {% elif field.name == "notes" or field.name == "override_reason" %}
             {% include "ui/form_field.html" with field=field wrapper_class="md:col-span-2" only %}
           {% else %}
             {% include "ui/form_field.html" with field=field only %}
           {% endif %}
         {% endfor %}
       </div>
-      {% url 'backoffice:calendar' as cancel_url %}
       {% if object and object.is_cancelled %}
-        <div class="flex justify-end"><a class="ui-btn ui-btn-secondary" href="{{ cancel_url }}">{% trans "Return to calendar" %}</a></div>
+        <div class="flex justify-end"><a class="ui-btn ui-btn-secondary" href="{{ return_url }}">{% trans "Back" %}</a></div>
       {% else %}
         {% if object %}{% trans "Save session" as submit_label %}{% else %}{% trans "Schedule session" as submit_label %}{% endif %}
-        {% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}
+        {% include "ui/form_actions.html" with cancel_url=return_url submit_label=submit_label only %}
       {% endif %}
     </form>
   </div>
@@ -68,14 +82,17 @@
             <strong>{% trans "This session is cancelled." %}</strong>
             <p class="mt-1">{% trans "It is kept in the calendar and audit history, but customers cannot book it." %}</p>
           </div>
-        {% else %}
+        {% elif can_cancel_session %}
           <h2 class="text-xl font-bold text-primary-950">{% trans "Cancel session" %}</h2>
           <p class="mt-1 text-sm text-primary-600">{% trans "All customer reservations are released and applicable pack credits are returned." %}</p>
           <form method="post" action="{% url 'backoffice:activity_session_cancel' object.pk %}" class="mt-5 space-y-5">
             {% csrf_token %}
+            <input type="hidden" name="next" value="{{ return_url }}">
             {% include "ui/form_field.html" with field=cancellation_form.reason only %}
             <button class="ui-btn ui-btn-danger w-full" type="submit">{% trans "Cancel session and notify customers" %}</button>
           </form>
+        {% else %}
+          <p class="text-primary-600">{% trans "A session that has started cannot be cancelled." %}</p>
         {% endif %}
       </section>
     </div>

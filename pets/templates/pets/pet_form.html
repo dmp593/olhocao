@@ -1,37 +1,63 @@
 {% extends "layouts/customer_portal.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% if object %}{% trans "Edit dog" %}{% else %}{% trans "Add dog" %}{% endif %} | Olhó Cão{% endblock %}
 
 {% block portal_content %}
-  {% trans "Dogs" as kicker %}
-  {% if object %}{% trans "Edit dog" as page_title %}{% else %}{% trans "Add a dog" as page_title %}{% endif %}
-  {% trans "Identity, health and care details help the team prepare a safe stay." as page_subtitle %}
-  {% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle only %}
+  {% if object %}
+    {% url 'pets:detail' object.pk as cancel_url %}
+    {% blocktranslate with name=object.name asvar page_title %}Edit {{ name }}'s profile{% endblocktranslate %}
+    {% trans "Save changes" as submit_label %}
+  {% elif checkout_return_url %}
+    {% trans "Add a dog" as page_title %}
+    {% trans "Save dog and continue" as submit_label %}
+    {% trans "You will return to your selection after saving the profile." as page_subtitle %}
+  {% elif return_to_overview %}
+    {% url 'accounts:dashboard' as cancel_url %}
+    {% trans "Add your first dog" as page_title %}
+    {% trans "Add dog" as submit_label %}
+  {% else %}
+    {% url 'pets:list' as cancel_url %}
+    {% trans "Add a dog" as page_title %}
+    {% trans "Add dog" as submit_label %}
+  {% endif %}
+  {% include "ui/page_header.html" with title=page_title subtitle=page_subtitle only %}
 
-  <div class="ui-card mx-auto max-w-4xl">
-    <div class="ui-alert ui-alert-info mb-6">{% trans "Olhó Cão is dog-only, so the species is assigned automatically." %}</div>
-    {% if object.photo %}<img src="{{ object.photo.url }}" alt="{{ object.name }}" class="mb-6 h-40 w-40 rounded-2xl object-cover">{% endif %}
-    <form method="post" enctype="multipart/form-data" class="space-y-6">
+  <div class="ui-card customer-payment-flow pet-form-card mx-auto max-w-4xl">
+    {% if object.photo %}<img src="{{ object.photo_url }}" alt="{{ object.name }}" class="mb-6 h-40 w-40 rounded-2xl object-cover">{% endif %}
+    <form method="post" enctype="multipart/form-data" class="pet-form space-y-6">
       {% csrf_token %}
-      {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
-      <div class="grid gap-5 md:grid-cols-2">
-        {% for field in form %}
-          {% if field.name == "owner" or field.name == "photo" or field.name == "medication" or field.name == "allergies" or field.name == "notes" %}
-            {% include "ui/form_field.html" with field=field wrapper_class="md:col-span-2" only %}
-          {% else %}
-            {% include "ui/form_field.html" with field=field only %}
-          {% endif %}
-        {% endfor %}
-      </div>
-      {% if object %}
-        {% url 'pets:detail' object.pk as cancel_url %}
-        {% trans "Save changes" as submit_label %}
-      {% else %}
-        {% url 'pets:list' as cancel_url %}
-        {% trans "Add dog" as submit_label %}
-      {% endif %}
-      {% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}
+      {% include "ui/error_summary.html" with form=form only %}
+      <p class="ui-help">{% trans "Required fields are marked with an asterisk." %}</p>
+      <fieldset class="min-w-0">
+        <legend class="mb-4 text-xl font-bold text-primary-950">{% trans "Identity" %}</legend>
+        <div class="grid gap-5 md:grid-cols-2">
+          {% for field in form.identity_fields %}
+            {% if field.name == "owner" or field.name == "photo" %}
+              {% include "ui/form_field.html" with field=field wrapper_class="md:col-span-2" mark_required=True only %}
+            {% else %}
+              {% include "ui/form_field.html" with field=field mark_required=True only %}
+            {% endif %}
+            {% if field.name == "photo" %}<p id="pet-photo-selection" class="md:col-span-2 text-sm text-primary-700 [overflow-wrap:anywhere]" role="status" hidden><span>{% trans "Selected image" %}:</span> <strong data-selected-image-name></strong></p>{% endif %}
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="min-w-0 border-t border-primary-200 pt-4">
+        <legend class="pe-3 text-xl font-bold text-primary-950">{% trans "Health and care" %}</legend>
+        <div class="grid gap-5 md:grid-cols-2">
+          {% for field in form.care_fields %}
+            {% if field.widget_type == "checkbox" %}
+              {% include "ui/form_field.html" with field=field wrapper_class="pet-form-checkbox" only %}
+            {% else %}
+              {% include "ui/form_field.html" with field=field wrapper_class="md:col-span-2" only %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% firstof management_return_url cancel_url checkout_return_url as resolved_cancel_url %}
+      {% include "ui/form_actions.html" with cancel_url=resolved_cancel_url submit_label=submit_label only %}
     </form>
   </div>
 {% endblock %}
+
+{% block scripts %}{{ block.super }}<script src="{% static 'js/pets/photo_selection.js' %}" defer></script>{% endblock %}

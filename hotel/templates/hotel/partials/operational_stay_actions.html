@@ -1,0 +1,21 @@
+{% load i18n %}
+<div class="hotel-ops-actions">
+  {% url 'hotel:booking_detail' stay.booking_id as detail_url %}
+  <a class="hotel-ops-link ui-link" href="{{ detail_url }}{% if return_url %}?next={{ return_url|urlencode:'' }}{% endif %}#stay-{{ stay.pk }}" aria-describedby="hotel-dog-{{ stay.pk }}"><span aria-hidden="true">{% include "icons/clipboard.html" with class="size-4" %}</span>{% trans "View stay" %}</a>
+  {% if stay.booking.customer.phone_number and stay.booking.customer.user.email %}
+    <details class="hotel-ops-contacts">
+      <summary class="ui-link" aria-describedby="hotel-dog-{{ stay.pk }}">{% trans "Contact details" %}</summary>
+      <div class="flex flex-wrap gap-x-3">
+        <a class="hotel-ops-link ui-link" href="tel:{{ stay.booking.customer.phone_number }}"><span aria-hidden="true">{% include "icons/phone.html" with class="size-4" %}</span>{% trans "Call" %}</a>
+        <a class="hotel-ops-link ui-link" href="mailto:{{ stay.booking.customer.user.email }}"><span aria-hidden="true">{% include "icons/envelope.html" with class="size-4" %}</span>{% trans "Email" %}</a>
+      </div>
+    </details>
+  {% elif stay.booking.customer.phone_number %}
+    <a class="hotel-ops-link ui-link" href="tel:{{ stay.booking.customer.phone_number }}" aria-describedby="hotel-dog-{{ stay.pk }}"><span aria-hidden="true">{% include "icons/phone.html" with class="size-4" %}</span>{% trans "Call" %}</a>
+  {% elif stay.booking.customer.user.email %}
+    <a class="hotel-ops-link ui-link" href="mailto:{{ stay.booking.customer.user.email }}" aria-describedby="hotel-dog-{{ stay.pk }}"><span aria-hidden="true">{% include "icons/envelope.html" with class="size-4" %}</span>{% trans "Email" %}</a>
+  {% else %}
+    <a class="hotel-ops-link ui-link" href="{{ detail_url }}{% if return_url %}?next={{ return_url|urlencode:'' }}{% endif %}#booking-customer-title">{% trans "Contact details" %}</a>
+  {% endif %}
+  <a class="hotel-ops-link ui-link" href="{{ detail_url }}{% if return_url %}?next={{ return_url|urlencode:'' }}{% endif %}#stay-{{ stay.pk }}-media" aria-describedby="hotel-dog-{{ stay.pk }}"><span aria-hidden="true">{% include "icons/frame.html" with class="size-4" %}</span>{% trans "Photos" %}</a>
+</div>

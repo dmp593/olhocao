@@ -1,16 +1,13 @@
-import logging
 from datetime import timedelta
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Prefetch
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
 
 from activities.models import (
-    CONSUMED_WEEKLY_USAGE_STATUSES,
     RESERVED_PLACE_STATUSES,
     ActivityReservation,
     ActivityReservationEvent,
@@ -22,44 +19,72 @@ from activities.models import (
     OfferingMode,
     ReservationStatus,
     ServiceEntitlement,
-    WeeklyUsageAdjustment,
+    SubscriptionCycle,
+    SubscriptionCycleStatus,
+    SubscriptionManagementAction,
+    SubscriptionManagementEvent,
 )
 from activities.services.calendar import closure_reason
+from activities.services.reservation_schedule import (
+    overlapping_activity_reservations,
+    subscription_week_available,
+)
+from activities.services.session_notifications import queue_session_notices
+from pets.models import Pet
 
 
 class ActivityReservationError(ValidationError):
     pass
 
 
-logger = logging.getLogger(__name__)
+HOLD_ACTIONS = (
+    SubscriptionManagementAction.ACCESS_BLOCKED,
+    SubscriptionManagementAction.ACCESS_RESTORED,
+    SubscriptionManagementAction.PAYMENT_DISPUTED,
+)
 
 
 def reserve_session(*, entitlement, session, actor, notes=""):
     with transaction.atomic():
         locked_session = ActivitySession.objects.select_for_update().get(pk=session.pk)
-        locked_entitlement = (
-            ServiceEntitlement.objects.select_for_update()
-            .select_related(
-                "offering__catalog_offer__catalog_type",
-                "offering__catalog_offer__level",
-                "pet",
+        pet = Pet.objects.select_for_update().get(pk=entitlement.pet_id)
+        locked_entitlement = ServiceEntitlement.objects.select_for_update().get(pk=entitlement.pk)
+        if (
+            locked_entitlement.pet_id != pet.pk
+            or pet.owner_id != locked_entitlement.customer_id
+            or (not actor.is_staff and locked_entitlement.customer.user_id != actor.pk)
+        ):
+            raise ActivityReservationError(_("This session is no longer available."))
+        if locked_entitlement.access_blocked_at:
+            raise ActivityReservationError(
+                _("This service is not active or has no remaining credit.")
             )
-            .get(pk=entitlement.pk)
+
+        existing = (
+            ActivityReservation.objects.filter(
+                session=locked_session,
+                pet_id=locked_entitlement.pet_id,
+                status__in=RESERVED_PLACE_STATUSES,
+            )
+            .select_related("entitlement")
+            .first()
         )
-        _validate_reservation(locked_entitlement, locked_session)
-
-        existing = ActivityReservation.objects.filter(
-            session=locked_session,
-            pet=locked_entitlement.pet,
-            status__in=RESERVED_PLACE_STATUSES,
-        ).first()
         if existing:
-            return existing
+            if existing.entitlement_id == locked_entitlement.pk:
+                return existing
+            if existing.entitlement.customer_id == locked_entitlement.customer_id:
+                raise ActivityReservationError(
+                    _("This dog already has a reservation for this session.")
+                )
+            raise ActivityReservationError(_("This session is no longer available."))
 
+        if pet.deleted_at:
+            raise ActivityReservationError(_("This session is no longer available."))
+        _validate_reservation(locked_entitlement, locked_session)
         reservation = ActivityReservation(
             session=locked_session,
             entitlement=locked_entitlement,
-            pet=locked_entitlement.pet,
+            pet_id=locked_entitlement.pet_id,
             notes=notes,
             created_by=actor,
         )
@@ -86,6 +111,35 @@ def reserve_session(*, entitlement, session, actor, notes=""):
         return reservation
 
 
+def reservation_cancellation_deadline(session, entitlement):
+    return session.starts_at - timedelta(hours=entitlement.cancellation_notice_hours_snapshot)
+
+
+def can_return_cancelled_reservation_credit(entitlement):
+    if (
+        entitlement.status == EntitlementStatus.CANCELLED
+        or entitlement.offering_mode_snapshot
+        not in {
+            OfferingMode.ONE_OFF,
+            OfferingMode.PACK,
+        }
+    ):
+        return False
+    if not entitlement.access_blocked_at:
+        return True
+    latest_hold = entitlement.management_events.filter(
+        action__in=(
+            SubscriptionManagementAction.ACCESS_BLOCKED,
+            SubscriptionManagementAction.PAYMENT_DISPUTED,
+        )
+    ).first()
+    return bool(
+        latest_hold
+        and latest_hold.action == SubscriptionManagementAction.ACCESS_BLOCKED
+        and not latest_hold.details.get("purchase_refund_id")
+    )
+
+
 def cancel_reservation(
     reservation,
     *,
@@ -93,32 +147,28 @@ def cancel_reservation(
     override_policy=False,
     reason="",
 ):
+    """Return the reservation and whether credit was returned, or None for a no-op."""
     with transaction.atomic():
-        locked = (
-            ActivityReservation.objects.select_for_update()
-            .select_related("session", "entitlement__offering")
-            .get(pk=reservation.pk)
+        # Refund revocation locks the entitlement before any of its reservations.
+        session = ActivitySession.objects.select_for_update().get(pk=reservation.session_id)
+        entitlement = ServiceEntitlement.objects.select_for_update().get(
+            pk=reservation.entitlement_id
         )
+        locked = ActivityReservation.objects.select_for_update().get(pk=reservation.pk)
         if locked.status != ReservationStatus.BOOKED:
-            return locked, False
-        if locked.session.starts_at <= timezone.now():
+            return locked, None
+        now = timezone.now()
+        if session.starts_at <= now:
             raise ActivityReservationError(_("A session that has started cannot be cancelled."))
 
-        deadline = locked.session.starts_at - timedelta(
-            hours=locked.entitlement.cancellation_notice_hours_snapshot
-        )
-        before_deadline = timezone.now() <= deadline
+        deadline = reservation_cancellation_deadline(session, entitlement)
         if override_policy and not str(reason).strip():
             raise ActivityReservationError(_("A reason is required to override the policy."))
-        policy_honoured = before_deadline or override_policy
-        credit_returned = (
-            locked.entitlement.offering_mode_snapshot in {OfferingMode.ONE_OFF, OfferingMode.PACK}
-            and policy_honoured
-        )
+        policy_honoured = now <= deadline or override_policy
         locked.status = (
             ReservationStatus.CANCELLED if policy_honoured else ReservationStatus.LATE_CANCELLED
         )
-        locked.cancelled_at = timezone.now()
+        locked.cancelled_at = now
         locked.cancellation_reason = str(reason).strip()
         locked.cancellation_policy_overridden = override_policy
         locked.save(
@@ -136,14 +186,15 @@ def cancel_reservation(
             to_status=locked.status,
             note=locked.cancellation_reason,
         )
-        if credit_returned:
-            CreditLedgerEntry.objects.get_or_create(
+        credit_returned = False
+        if policy_honoured and can_return_cancelled_reservation_credit(entitlement):
+            _credit_entry, credit_returned = CreditLedgerEntry.objects.get_or_create(
                 idempotency_key=f"activity-cancellation-{locked.pk}",
                 defaults={
-                    "entitlement": locked.entitlement,
+                    "entitlement": entitlement,
                     "delta": 1,
                     "reason": LedgerReason.CANCELLATION,
-                    "note": locked.session.title,
+                    "note": session.title,
                     "created_by": actor,
                 },
             )
@@ -165,15 +216,12 @@ def cancel_activity_session(session, *, actor, reason):
             raise ActivityReservationError(_("A session that has started cannot be cancelled."))
 
         reservations = list(
-            ActivityReservation.objects.select_related(
-                "entitlement__customer__user",
-                "entitlement__offering",
-            ).filter(
-                session=locked_session,
-                status=ReservationStatus.BOOKED,
-            )
+            ActivityReservation.objects.filter(
+                session=locked_session, status=ReservationStatus.BOOKED
+            ).order_by("entitlement_id", "pk")
         )
         credits_returned = 0
+        cancelled_reservations = []
         for reservation in reservations:
             _cancelled_reservation, credit_returned = cancel_reservation(
                 reservation,
@@ -181,179 +229,143 @@ def cancel_activity_session(session, *, actor, reason):
                 override_policy=True,
                 reason=reason,
             )
-            credits_returned += int(credit_returned)
+            if credit_returned is None:
+                continue
+            cancelled_reservations.append(reservation)
+            if credit_returned:
+                credits_returned += 1
 
         locked_session.is_cancelled = True
         locked_session.save(update_fields=("is_cancelled", "updated_at"))
-        ActivitySessionEvent.objects.create(
+        event = ActivitySessionEvent.objects.create(
             session=locked_session,
             action="cancelled",
             actor=actor,
             details={
+                "title": locked_session.title,
+                "starts_at": locked_session.starts_at.isoformat(),
                 "reason": reason,
-                "reservations_cancelled": len(reservations),
+                "reservations_cancelled": len(cancelled_reservations),
                 "pack_credits_returned": credits_returned,
             },
         )
-        notification_rows = [
+        queue_session_notices(event, (reservation.pk for reservation in cancelled_reservations))
+        return locked_session, len(cancelled_reservations)
+
+
+def _attendance_cycles():
+    return SubscriptionCycle.objects.filter(
+        status__in=(SubscriptionCycleStatus.PAID, SubscriptionCycleStatus.DISPUTED),
+        period_start__isnull=False,
+    ).exclude(refund_reference__startswith="activity-unexpected-cycle-")
+
+
+def reservation_attendance_prefetches():
+    """Load the events and billing windows used by the attendance checks for a roster."""
+    return (
+        Prefetch(
+            "entitlement__management_events",
+            queryset=SubscriptionManagementEvent.objects.filter(
+                action__in=(
+                    *HOLD_ACTIONS,
+                    SubscriptionManagementAction.TERMINATED,
+                    SubscriptionManagementAction.SUSPENDED,
+                    SubscriptionManagementAction.RESUME_SCHEDULED,
+                )
+            ).only("entitlement_id", "action", "created_at", "details"),
+            to_attr="attendance_events",
+        ),
+        Prefetch(
+            "entitlement__subscription_cycles",
+            queryset=_attendance_cycles().only("entitlement_id", "period_start"),
+            to_attr="attendance_cycles",
+        ),
+    )
+
+
+def _latest_attendance_event(entitlement, *, actions, through=None, after=None):
+    events = getattr(entitlement, "attendance_events", None)
+    if events is not None:
+        return next(
             (
-                reservation.entitlement.customer.user.email,
-                reservation.entitlement.customer.user.get_full_name()
-                or reservation.entitlement.customer.user.username,
-                reservation.pet.name,
-            )
-            for reservation in reservations
-            if reservation.entitlement.customer.user.email
-        ]
-        transaction.on_commit(
-            lambda: _send_session_cancellation_notifications(
-                locked_session,
-                notification_rows,
-                reason=reason,
-            )
+                event
+                for event in events
+                if event.action in actions
+                and (through is None or event.created_at <= through)
+                and (after is None or event.created_at > after)
+            ),
+            None,
         )
-        return locked_session, len(reservations)
+    queryset = entitlement.management_events.filter(action__in=actions)
+    if through is not None:
+        queryset = queryset.filter(created_at__lte=through)
+    if after is not None:
+        queryset = queryset.filter(created_at__gt=after)
+    return queryset.first()
 
 
-def _send_session_cancellation_notifications(session, recipients, *, reason):
-    for email, customer_name, pet_name in recipients:
-        try:
-            send_mail(
-                _("Session cancelled: %(title)s") % {"title": session.title},
-                _(
-                    "Hello %(name)s,\n\n"
-                    "The session %(title)s on %(date)s for %(pet)s was cancelled.\n"
-                    "Reason: %(reason)s\n\n"
-                    "Any applicable pack credit was returned automatically. "
-                    "Please sign in to choose another available date."
-                )
-                % {
-                    "name": customer_name,
-                    "title": session.title,
-                    "date": timezone.localtime(session.starts_at).strftime("%d/%m/%Y %H:%M"),
-                    "pet": pet_name,
-                    "reason": reason,
-                },
-                settings.DEFAULT_FROM_EMAIL,
-                [email],
+def _subscription_resumed_in_time(entitlement, resume_at, starts_at):
+    cycles = getattr(entitlement, "attendance_cycles", None)
+    if cycles is not None:
+        return any(resume_at <= cycle.period_start <= starts_at for cycle in cycles)
+    return (
+        _attendance_cycles()
+        .filter(entitlement=entitlement, period_start__gte=resume_at, period_start__lte=starts_at)
+        .exists()
+    )
+
+
+def reservation_access_warning(entitlement, starts_at, *, check_history=False, for_staff=False):
+    """Assess access for the reserved session independently of the remaining pack credit."""
+    if entitlement.status in {EntitlementStatus.CANCELLED, EntitlementStatus.EXPIRED}:
+        cutoff = entitlement.current_period_end or entitlement.cancelled_at
+        if check_history and entitlement.status == EntitlementStatus.CANCELLED:
+            confirmed_termination = _latest_attendance_event(
+                entitlement, actions=(SubscriptionManagementAction.TERMINATED,)
             )
-        except Exception:
-            logger.exception(
-                "Could not email an activity session cancellation",
-                extra={"activity_session_id": session.pk},
-            )
+            if confirmed_termination:
+                cutoff = confirmed_termination.created_at
+        if not cutoff or cutoff <= starts_at:
+            return _("This reservation is linked to a service that has ended.")
 
-
-def notify_activity_session_rescheduled(
-    session,
-    *,
-    previous_starts_at,
-    previous_ends_at,
-):
-    """Notify booked customers after a management schedule change is committed."""
-
-    if not _session_period_changed(
-        session.starts_at,
-        session.ends_at,
-        previous_starts_at,
-        previous_ends_at,
+    held = entitlement.access_blocked_at and entitlement.access_blocked_at <= starts_at
+    previous_hold = None
+    if (check_history and not held) or (held and for_staff):
+        previous_hold = _latest_attendance_event(
+            entitlement, actions=HOLD_ACTIONS, through=starts_at
+        )
+        held = held or (
+            previous_hold and previous_hold.action != SubscriptionManagementAction.ACCESS_RESTORED
+        )
+    if held:
+        if (
+            for_staff
+            and previous_hold
+            and previous_hold.action == SubscriptionManagementAction.PAYMENT_DISPUTED
+        ):
+            return _("A payment dispute blocks attendance for this reservation.")
+        return _("This reservation is on hold. Contact the team before attending.")
+    if entitlement.status == EntitlementStatus.SUSPENDED and (
+        not entitlement.suspended_at or entitlement.suspended_at <= starts_at
     ):
-        return
-
-    recipients = [
-        (
-            reservation.entitlement.customer.user.email,
-            reservation.entitlement.customer.user.get_full_name()
-            or reservation.entitlement.customer.user.username,
-            reservation.pet.name,
+        return _("This reservation is on hold while the subscription is suspended.")
+    if check_history and entitlement.offering_mode_snapshot == OfferingMode.SUBSCRIPTION:
+        suspended = _latest_attendance_event(
+            entitlement, actions=(SubscriptionManagementAction.SUSPENDED,), through=starts_at
         )
-        for reservation in ActivityReservation.objects.select_related(
-            "entitlement__customer__user",
-            "pet",
-        ).filter(
-            session=session,
-            status=ReservationStatus.BOOKED,
-        )
-        if reservation.entitlement.customer.user.email
-    ]
-    if not recipients:
-        return
-
-    transaction.on_commit(
-        lambda: _send_session_rescheduling_notifications(
-            session,
-            recipients,
-            previous_starts_at=previous_starts_at,
-            previous_ends_at=previous_ends_at,
-        )
-    )
-
-
-def _session_period_changed(starts_at, ends_at, previous_starts_at, previous_ends_at):
-    """Compare the minute precision exposed by the management form."""
-
-    current = (
-        starts_at.replace(second=0, microsecond=0),
-        ends_at.replace(second=0, microsecond=0),
-    )
-    previous = (
-        previous_starts_at.replace(second=0, microsecond=0),
-        previous_ends_at.replace(second=0, microsecond=0),
-    )
-    return current != previous
-
-
-def _send_session_rescheduling_notifications(
-    session,
-    recipients,
-    *,
-    previous_starts_at,
-    previous_ends_at,
-):
-    previous_period = _format_session_period(previous_starts_at, previous_ends_at)
-    new_period = _format_session_period(session.starts_at, session.ends_at)
-    for email, customer_name, pet_name in recipients:
-        try:
-            send_mail(
-                _("Session rescheduled: %(title)s") % {"title": session.title},
-                _(
-                    "Hello %(name)s,\n\n"
-                    "The session %(title)s for %(pet)s was rescheduled.\n"
-                    "Previous schedule: %(previous_period)s\n"
-                    "New schedule: %(new_period)s\n\n"
-                    "Your reservation remains confirmed. Please contact us if the new "
-                    "schedule is not suitable."
-                )
-                % {
-                    "name": customer_name,
-                    "title": session.title,
-                    "pet": pet_name,
-                    "previous_period": previous_period,
-                    "new_period": new_period,
-                },
-                settings.DEFAULT_FROM_EMAIL,
-                [email],
+        if suspended:
+            resume = _latest_attendance_event(
+                entitlement,
+                actions=(SubscriptionManagementAction.RESUME_SCHEDULED,),
+                after=suspended.created_at,
+                through=starts_at,
             )
-        except Exception:
-            logger.exception(
-                "Could not email an activity session rescheduling",
-                extra={"activity_session_id": session.pk},
-            )
-
-
-def _format_session_period(starts_at, ends_at):
-    local_start = timezone.localtime(starts_at)
-    local_end = timezone.localtime(ends_at)
-    if local_start.date() == local_end.date():
-        return _("%(date)s, %(start)s–%(end)s") % {
-            "date": local_start.strftime("%d/%m/%Y"),
-            "start": local_start.strftime("%H:%M"),
-            "end": local_end.strftime("%H:%M"),
-        }
-    return _("%(start)s to %(end)s") % {
-        "start": local_start.strftime("%d/%m/%Y %H:%M"),
-        "end": local_end.strftime("%d/%m/%Y %H:%M"),
-    }
+            resume_at = parse_datetime(resume.details.get("resume_at", "")) if resume else None
+            if not resume_at or not _subscription_resumed_in_time(
+                entitlement, resume_at, starts_at
+            ):
+                return _("This reservation was on hold when the session started.")
+    return ""
 
 
 @transaction.atomic
@@ -368,11 +380,9 @@ def set_reservation_attendance(reservation, *, status, actor, note=""):
     if status not in allowed_statuses:
         raise ActivityReservationError(_("That reservation status change is not allowed."))
 
-    locked = (
-        ActivityReservation.objects.select_for_update()
-        .select_related("session")
-        .get(pk=reservation.pk)
-    )
+    session = ActivitySession.objects.select_for_update().get(pk=reservation.session_id)
+    entitlement = ServiceEntitlement.objects.select_for_update().get(pk=reservation.entitlement_id)
+    locked = ActivityReservation.objects.select_for_update().get(pk=reservation.pk)
     if locked.status in {
         ReservationStatus.CANCELLED,
         ReservationStatus.LATE_CANCELLED,
@@ -382,18 +392,22 @@ def set_reservation_attendance(reservation, *, status, actor, note=""):
         return locked
 
     now = timezone.now()
+    if status in {ReservationStatus.ATTENDED, ReservationStatus.BOOKED}:
+        warning = reservation_access_warning(entitlement, session.starts_at, check_history=True)
+        if warning:
+            raise ActivityReservationError(warning)
     if status in {ReservationStatus.ATTENDED, ReservationStatus.NO_SHOW}:
-        if locked.session.starts_at > now:
+        if session.starts_at > now:
             raise ActivityReservationError(
                 _("Attendance can only be recorded after the session starts.")
             )
     elif status == ReservationStatus.BOOKED:
-        if locked.session.ends_at <= now:
+        if session.ends_at <= now:
             raise ActivityReservationError(
                 _("A finished session cannot be restored to an upcoming reservation.")
             )
         occupied = (
-            locked.session.reservations.filter(status__in=RESERVED_PLACE_STATUSES)
+            session.reservations.filter(status__in=RESERVED_PLACE_STATUSES)
             .exclude(pk=locked.pk)
             .count()
         )
@@ -421,6 +435,15 @@ def _validate_reservation(entitlement, session):
         raise ActivityReservationError(_("This service is not active or has no remaining credit."))
     if session.catalog_type_id != entitlement.catalog_type_reference:
         raise ActivityReservationError(_("This service does not include that activity."))
+    overlaps = overlapping_activity_reservations(
+        session, pet_ids=(entitlement.pet_id,), starts_at=session.starts_at, ends_at=session.ends_at
+    )
+    if overlaps.exclude(entitlement__customer_id=entitlement.customer_id).exists():
+        raise ActivityReservationError(_("This session is no longer available."))
+    if overlaps.exists():
+        raise ActivityReservationError(
+            _("This dog already has an overlapping reservation for this activity.")
+        )
     if entitlement.current_period_start and session.starts_at < entitlement.current_period_start:
         raise ActivityReservationError(
             _("This session is before the purchased access period starts.")
@@ -442,27 +465,10 @@ def _validate_reservation(entitlement, session):
         and entitlement.credit_balance < 1
     ):
         raise ActivityReservationError(_("This pack has no remaining sessions."))
-    if entitlement.offering_mode_snapshot == OfferingMode.SUBSCRIPTION:
-        local_start = timezone.localtime(session.starts_at)
-        week_start = local_start - timedelta(days=local_start.weekday())
-        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
-        week_end = week_start + timedelta(days=7)
-        weekly_count = ActivityReservation.objects.filter(
-            entitlement=entitlement,
-            status__in=CONSUMED_WEEKLY_USAGE_STATUSES,
-            session__starts_at__gte=week_start,
-            session__starts_at__lt=week_end,
-        ).count()
-        extra_uses = (
-            WeeklyUsageAdjustment.objects.filter(
-                entitlement=entitlement,
-                week_start=week_start.date(),
-            ).aggregate(total=Sum("extra_uses"))["total"]
-            or 0
-        )
-        allowance = entitlement.sessions_per_week_snapshot + extra_uses
-        if weekly_count >= allowance:
-            raise ActivityReservationError(_("The weekly limit for this subscription is reached."))
+    if entitlement.offering_mode_snapshot == OfferingMode.SUBSCRIPTION and not (
+        subscription_week_available(entitlement, session.starts_at)
+    ):
+        raise ActivityReservationError(_("The weekly limit for this subscription is reached."))
 
 
 def expire_finished_entitlements():

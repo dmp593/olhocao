@@ -1,0 +1,8 @@
+<div class="min-w-0 {{ wrapper_class|default:'' }}">
+  <fieldset class="min-w-0"{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+    <legend class="ui-label">{{ field.label }}</legend>
+    {{ field }}
+  </fieldset>
+  {% if field.help_text %}<p id="{{ field.auto_id }}_helptext" class="ui-help">{{ field.help_text }}</p>{% endif %}
+  {% if field.errors %}<div class="ui-error">{{ field.errors }}</div>{% endif %}
+</div>

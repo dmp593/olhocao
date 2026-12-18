@@ -1,59 +1,48 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Customers" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Customers and dogs" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
   {% url 'backoffice:user_create' as create_customer_url %}
-  {% include "ui/page_header.html" with kicker=_("Management") title=_("Customers") subtitle=_("Find a customer, review their services or start an assisted booking.") action_url=create_customer_url action_label=_("Invite customer") %}
+  {% include "ui/page_header.html" with title=_("Customers and dogs") subtitle=_("Find a record by the dog's name or the customer's details.") action_url=create_customer_url action_label=_("Invite customer") only %}
 
-  <section class="ui-card mb-6" aria-labelledby="customer-filters-title">
-    <div class="mb-4 flex items-center justify-between gap-3">
-      <h2 id="customer-filters-title" class="text-xl font-bold text-primary-950">{% trans "Find customers" %}</h2>
-      <a href="{% url 'backoffice:users_list' %}" class="text-sm font-bold text-primary-700 hover:underline">{% trans "Clear filters" %}</a>
-    </div>
-    <form method="get">
-      <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_18rem_auto] md:items-end">
-        {% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
-        <button type="submit" class="ui-btn ui-btn-secondary">{% trans "Search" %}</button>
+  <section class="management-catalog" aria-label="{% trans 'Customer directory' %}">
+    <form method="get" class="management-directory-toolbar">
+      {% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+      <div class="management-heading-actions">
+        <button type="submit" class="ui-btn ui-btn-secondary">{% include "icons/magnifying_glass.html" with class="size-5" %}{% trans "Search" %}</button>
+        {% if request.GET.q or request.GET.status %}<a href="{% url 'backoffice:users_list' %}" class="ui-btn ui-btn-ghost">{% trans "Clear filters" %}</a>{% endif %}
       </div>
     </form>
-  </section>
 
-  {% if users %}
-    <div class="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+    {% if users %}
+      <div class="management-directory-row management-catalog-labels" aria-hidden="true"><span>{% trans "Customer" %}</span><span>{% trans "Dogs" %}</span><span>{% trans "Contact" %}</span><span>{% trans "Account status" %}</span><span></span></div>
       {% for customer in users %}
-        <article class="ui-card ui-card-interactive flex flex-col">
-          <div class="flex items-start justify-between gap-3">
-            <div>
-              <h2 class="font-serif text-xl font-bold text-primary-950">{{ customer.get_full_name|default:customer.username }}</h2>
-              <p class="mt-1 text-sm text-primary-600">@{{ customer.username }}</p>
-            </div>
-            {% if not customer.is_active %}
-              <span class="ui-badge ui-badge-danger">{% trans "Inactive" %}</span>
-            {% elif not customer.has_usable_password %}
-              <span class="ui-badge ui-badge-warning">{% trans "Invitation pending" %}</span>
-            {% else %}
-              <span class="ui-badge ui-badge-success">{% trans "Active" %}</span>
-            {% endif %}
+        <article class="management-directory-row" aria-labelledby="customer-{{ customer.pk }}">
+          <div class="management-directory-name">
+            <h2 id="customer-{{ customer.pk }}"><a href="{% url 'backoffice:user_detail' customer.pk %}?next={{ request.get_full_path|urlencode }}">{{ customer.get_full_name|default:customer.username }}</a></h2>
+            <small>@{{ customer.username }}</small>
           </div>
-          <dl class="mt-5 flex-1 space-y-2 text-sm">
-            <div><dt class="inline font-bold text-primary-700">{% trans "Email" %}:</dt> <dd class="inline break-all">{{ customer.email|default:"—" }}</dd></div>
-            <div><dt class="inline font-bold text-primary-700">{% trans "Phone" %}:</dt> <dd class="inline">{{ customer.customer_profile.phone_number|default:"—" }}</dd></div>
-            <div><dt class="inline font-bold text-primary-700">{% trans "VAT" %}:</dt> <dd class="inline">{{ customer.customer_profile.tax_number|default:"—" }}</dd></div>
-          </dl>
-          <div class="mt-5 flex flex-wrap justify-end gap-2 border-t border-primary-100 pt-4">
-            <a href="{% url 'backoffice:user_detail' customer.pk %}" class="ui-btn ui-btn-secondary">{% trans "View" %}</a>
-            <form action="{% url 'backoffice:assisted_booking_start' customer.pk %}" method="post">
-              {% csrf_token %}<input type="hidden" name="destination" value="hotel">
-              <button type="submit" class="ui-btn ui-btn-primary">{% trans "Book hotel" %}</button>
-            </form>
+          <div class="management-directory-dogs">
+            {% with dogs=customer.customer_profile.active_dogs %}
+              {% for pet in dogs|slice:":3" %}<a class="ui-link" href="{% url 'pets:detail' pet.pk %}?next={{ request.get_full_path|urlencode }}">{{ pet.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+              {% if dogs|length > 3 %}<a class="management-directory-more" href="{% url 'backoffice:user_detail' customer.pk %}?next={{ request.get_full_path|urlencode }}#customer-dogs-title">{% trans "View all dogs" %}</a>{% elif not dogs %}<small>{% trans "No dogs registered" %}</small>{% endif %}
+            {% endwith %}
           </div>
+          <div class="management-directory-contact">
+            {% if customer.email %}<a class="ui-link [overflow-wrap:anywhere]" href="mailto:{{ customer.email }}">{{ customer.email }}</a>{% endif %}
+            {% if customer.customer_profile.phone_number %}<small><a class="ui-link" href="tel:{{ customer.customer_profile.phone_number }}">{{ customer.customer_profile.phone_number }}</a></small>{% endif %}
+          </div>
+          <div class="management-directory-status">
+            {% include "backoffice/partials/customer_account_status.html" with customer=customer only %}
+          </div>
+          <a class="management-row-link" href="{% url 'backoffice:user_detail' customer.pk %}?next={{ request.get_full_path|urlencode }}">{% trans "Open" %}<span class="sr-only"> {{ customer.get_full_name|default:customer.username }}</span>{% include "icons/chevron_right.html" with class="size-4" %}</a>
         </article>
       {% endfor %}
-    </div>
-    {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
-  {% else %}
-    {% include "ui/empty_state.html" with title=_("No customers found") description=_("Clear the filters or invite the first customer.") action_url=create_customer_url action_label=_("Invite customer") %}
-  {% endif %}
+    {% else %}
+      <div class="management-catalog-empty"><h2>{% trans "No customers found" %}</h2><p>{% trans "Try another name or change the account status filter." %}</p></div>
+    {% endif %}
+  </section>
+  {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
 {% endblock %}

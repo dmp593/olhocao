@@ -1,0 +1,56 @@
+{% load i18n %}
+{% if hotel_attention_count %}
+<details class="hotel-ops-attention mb-3">
+  <summary class="min-h-11 cursor-pointer py-2 text-sm font-bold text-primary-950">
+    {% trans "Payments and synchronization to review" %}
+    <strong class="ui-badge ui-badge-warning">{{ hotel_attention_count }}</strong>
+  </summary>
+  <div class="mt-2 text-sm text-primary-800">
+{% if payment_attention_count or document_attention_count %}
+<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+  <div>
+    <p class="font-bold">{% trans "Financial attention required" %}</p>
+    {% if payment_attention_count %}
+      <p>{% blocktranslate count counter=payment_attention_count %}{{ counter }} hotel movement to review.{% plural %}{{ counter }} hotel movements to review.{% endblocktranslate %}</p>
+      <p class="mt-1 text-sm">{% trans "Open the list for guidance on each movement. The count reflects recorded statuses and can include past issues." %}</p>
+    {% endif %}
+    {% if document_attention_count %}
+      <p>{% blocktranslate count counter=document_attention_count %}{{ counter }} hotel fiscal document error has no matching movement.{% plural %}{{ counter }} hotel fiscal document errors have no matching movements.{% endblocktranslate %}</p>
+      <ul class="mt-2 flex flex-wrap gap-2">
+        {% for booking in document_attention_bookings %}<li><a href="{% url 'hotel:booking_detail' booking.pk %}#booking-payment-title" class="ui-btn ui-btn-secondary ui-btn-compact">{% trans "Booking #" %}{{ booking.pk }}</a></li>{% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+  {% if payment_attention_count %}<a href="{% url 'backoffice:payments' %}?type=hotel&amp;state=attention" class="ui-btn ui-btn-secondary">{% trans "View payments" %}</a>{% endif %}
+</div>
+{% endif %}
+
+{% if catalog_sync_attention_count or customer_sync_attention_count or activity_document_attention_count %}
+<div class="mt-4 border-t border-primary-100 pt-4">
+  <p class="font-bold">{% trans "Integration reconciliation required" %}</p>
+  <ul class="mt-2 space-y-3">
+    {% if catalog_sync_attention_count %}
+      <li class="flex flex-wrap items-center justify-between gap-2">
+        <p>{% blocktranslate count counter=catalog_sync_attention_count %}{{ counter }} article needs synchronization review.{% plural %}{{ counter }} articles need synchronization review.{% endblocktranslate %}</p>
+        <a href="{% url 'backoffice:catalog_projections' %}?state=attention" class="ui-btn ui-btn-secondary ui-btn-compact">{% trans "Review projections" %}</a>
+      </li>
+    {% endif %}
+    {% if customer_sync_attention_count %}
+      <li class="flex flex-wrap items-center justify-between gap-2">
+        <p>{% blocktranslate count counter=customer_sync_attention_count %}{{ counter }} customer has a synchronization error.{% plural %}{{ counter }} customers have synchronization errors.{% endblocktranslate %}</p>
+        <a href="{% url 'backoffice:users_list' %}?status=sync_failed" class="ui-btn ui-btn-secondary ui-btn-compact">{% trans "Review customers" %}</a>
+      </li>
+    {% endif %}
+    {% if activity_document_attention_count %}
+      <li class="flex flex-wrap items-center justify-between gap-2">
+        <p>{% blocktranslate count counter=activity_document_attention_count %}{{ counter }} activity document failed.{% plural %}{{ counter }} activity documents failed.{% endblocktranslate %} {% trans "The fiscal register also lists other documents to review." %}</p>
+        <a href="{% url 'backoffice:payments' %}?state=fiscal" class="ui-btn ui-btn-secondary ui-btn-compact">{% trans "Review fiscal documents" %}</a>
+      </li>
+    {% endif %}
+  </ul>
+</div>
+{% endif %}
+
+  </div>
+</details>
+{% endif %}

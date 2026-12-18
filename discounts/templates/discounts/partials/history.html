@@ -1,0 +1,36 @@
+{% load i18n %}
+<div class="promotion-history">
+  <details class="promotion-panel promotion-details">
+    <summary>{% trans "Recent uses" %}</summary>
+    <div class="promotion-details-content">
+      {% if redemptions %}
+        <ul class="promotion-history-list">
+          {% for redemption in redemptions %}
+            <li>
+              <div><strong>{{ redemption.customer }}</strong><small>{{ redemption.purchase_reference }}</small></div>
+              <div><strong>{{ redemption.discount_amount_eur|floatformat:2 }} €</strong><small>{{ redemption.get_status_display }}</small></div>
+              <time datetime="{{ redemption.reserved_at|date:'c' }}">{{ redemption.reserved_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="promotion-note">{% trans "This code has no recorded uses." %}</p>
+      {% endif %}
+    </div>
+  </details>
+  <details class="promotion-panel promotion-details">
+    <summary>{% trans "Change history" %}</summary>
+    <div class="promotion-details-content">
+      <ul class="promotion-history-list">
+        {% for event in change_events %}
+          <li>
+            <div><strong>{{ event.get_change_type_display }}</strong><small>{% firstof event.actor _("System") %}</small></div>
+            <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+          </li>
+        {% empty %}
+          <li>{% trans "No changes recorded." %}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </details>
+</div>

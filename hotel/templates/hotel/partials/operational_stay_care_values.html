@@ -1,0 +1,20 @@
+{% load i18n %}
+{% if stay.pet.is_medicated or stay.pet.is_allergic or stay.pet.has_notes or stay.notes.strip or not omit_booking_notes and stay.booking.notes.strip %}
+<dl class="space-y-3 text-sm text-primary-800">
+  {% if stay.pet.is_medicated %}
+    <div><dt class="font-bold">{% trans "Medication" %}</dt><dd class="whitespace-pre-line">{{ stay.pet.medication }}</dd></div>
+  {% endif %}
+  {% if stay.pet.is_allergic %}
+    <div><dt class="font-bold">{% trans "Allergies" %}</dt><dd class="whitespace-pre-line">{{ stay.pet.allergies }}</dd></div>
+  {% endif %}
+  {% if stay.pet.has_notes %}
+    <div><dt class="font-bold">{% trans "Dog care notes" %}</dt><dd class="whitespace-pre-line">{{ stay.pet.notes }}</dd></div>
+  {% endif %}
+  {% if stay.notes.strip %}
+    <div><dt class="font-bold">{% trans "Stay notes" %}</dt><dd class="whitespace-pre-line">{{ stay.notes }}</dd></div>
+  {% endif %}
+  {% if not omit_booking_notes and stay.booking.notes.strip %}
+    <div><dt class="font-bold">{% trans "Booking notes" %}</dt><dd class="whitespace-pre-line">{{ stay.booking.notes }}</dd></div>
+  {% endif %}
+</dl>
+{% endif %}

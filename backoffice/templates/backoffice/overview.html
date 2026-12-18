@@ -1,0 +1,64 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Today" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  <header class="management-page-heading">
+    <div>
+      <h1 class="ui-title">{% trans "Today" %}</h1>
+      <p class="ui-subtitle"><time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j F Y" }}</time></p>
+    </div>
+  </header>
+
+  <div class="grid gap-5 lg:grid-cols-2">
+    {% include "backoffice/partials/today_hotel_movements.html" with title=_("Arrivals today") heading_id="today-arrivals" stays=arrivals url=arrivals_url origin=request.get_full_path link_label=_("View arrivals") empty_message=_("No hotel arrivals today.") only %}
+    {% include "backoffice/partials/today_hotel_movements.html" with title=_("Departures today") heading_id="today-departures" stays=departures url=departures_url origin=request.get_full_path link_label=_("View departures") empty_message=_("No hotel departures today.") only %}
+
+    <section class="ui-card min-w-0" aria-labelledby="today-sessions">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="font-serif text-xl font-bold text-primary-950" id="today-sessions">{% trans "Sessions today" %}</h2>
+        <a class="ui-btn ui-btn-secondary" href="{{ calendar_url }}">{% trans "View calendar" %}</a>
+      </div>
+      <ul class="mt-3 divide-y divide-primary-100" role="list">
+        {% for session in sessions %}
+          <li class="py-3">
+            <a class="ui-link inline-flex items-center gap-1" href="{% url 'backoffice:activity_session_detail' session.pk %}?next={{ request.get_full_path|urlencode }}%23today-sessions">
+              <span>{{ session.title }}</span><span aria-hidden="true">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
+            </a>
+            <p class="mt-1 text-sm text-primary-600">
+              {% include "activities/includes/session_time.html" with session=session only %}
+              · {% blocktranslate with booked=session.reserved_places capacity=session.capacity %}{{ booked }} of {{ capacity }} places reserved{% endblocktranslate %}
+            </p>
+            <p class="mt-1 text-sm text-primary-600">{% include "activities/includes/session_team.html" with trainers=session.active_trainers only %}</p>
+          </li>
+        {% empty %}
+          <li class="py-3 text-primary-600">{% trans "No sessions today." %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="ui-card min-w-0" aria-labelledby="today-service-requests">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="font-serif text-xl font-bold text-primary-950" id="today-service-requests">{% trans "Service requests" %}</h2>
+        <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:activities_dashboard' %}#service-requests-title">{% trans "View service requests" %}</a>
+      </div>
+      <ul class="mt-3 divide-y divide-primary-100" role="list">
+        {% for fulfilment in service_requests %}
+          <li class="py-3">
+            <a class="ui-link inline-flex items-center gap-1" href="{% url 'backoffice:service_fulfilment_detail' fulfilment.pk %}?next={{ request.get_full_path|urlencode }}%23today-service-requests">
+              <span>{{ fulfilment.source_label }} · {{ fulfilment.pet.name }}</span><span aria-hidden="true">{% include "icons/chevron_right.html" with class="size-4" only %}</span>
+            </a>
+            <p class="mt-1 text-sm text-primary-600">
+              {{ fulfilment.get_status_display }}
+              {% if fulfilment.scheduled_starts_at %}· <time datetime="{{ fulfilment.scheduled_starts_at|date:'c' }}">{{ fulfilment.scheduled_starts_at|date:"SHORT_DATETIME_FORMAT" }}</time>
+              {% elif fulfilment.preferred_date %}· <time datetime="{{ fulfilment.preferred_date|date:'Y-m-d' }}">{{ fulfilment.preferred_date|date:"DATE_FORMAT" }}</time>{% endif %}
+            </p>
+          </li>
+        {% empty %}
+          <li class="py-3 text-primary-600">{% trans "No service requests need attention" %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+{% endblock %}

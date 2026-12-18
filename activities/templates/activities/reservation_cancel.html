@@ -1,0 +1,48 @@
+{% extends "layouts/customer_portal.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Cancel reservation" %} · Olhó Cão{% endblock %}
+
+{% block portal_content %}
+<div class="customer-payment-flow mx-auto max-w-2xl">
+  {% include "ui/page_header.html" with title=_("Cancel reservation") subtitle=reservation.session.title only %}
+  <div class="ui-card">
+    <dl class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <dt class="text-sm text-primary-600">{% trans "Dog" %}</dt>
+        <dd class="font-bold text-primary-950">{{ reservation.pet.name }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm text-primary-600">{% trans "Date" %}</dt>
+        <dd class="font-bold text-primary-950">
+          <time datetime="{{ reservation.session.starts_at|date:'Y-m-d' }}">{{ reservation.session.starts_at|date:"DATE_FORMAT" }}</time>
+          <span aria-hidden="true"> · </span>
+          {% include "activities/includes/session_time.html" with session=reservation.session only %}
+        </dd>
+      </div>
+    </dl>
+    {% url 'activities:portal' as portal_url %}
+    {% if can_cancel %}
+      <p class="mt-5 {% if past_deadline %}ui-alert ui-alert-warning{% else %}text-primary-700{% endif %}">
+        {% if past_deadline %}
+          {% trans "The cancellation deadline has passed. This booking will still count towards your plan." %}
+        {% elif credit_return_expected %}
+          {% if reservation.session.is_full_day %}{% trans "Cancelling now returns 1 day to your plan." %}{% else %}{% trans "Cancelling now returns 1 session to your plan." %}{% endif %}
+        {% elif reservation.entitlement.offering_mode_snapshot == "subscription" %}
+          {% trans "Cancelling now removes this booking from that week's allowance." %}
+        {% else %}
+          {% trans "Cancelling this booking does not change your plan balance." %}
+        {% endif %}
+      </p>
+      <form method="post" class="mt-6 flex flex-wrap gap-3">
+        {% csrf_token %}
+        <a class="ui-btn ui-btn-secondary" href="{{ portal_url }}">{% trans "Keep reservation" %}</a>
+        <button class="ui-btn ui-btn-danger" type="submit">{% trans "Confirm cancellation" %}</button>
+      </form>
+    {% else %}
+      <p class="mt-5 text-primary-600">{% trans "This booking cannot be cancelled in its current state." %}</p>
+      <a class="ui-btn ui-btn-secondary mt-4" href="{{ portal_url }}">{% trans "Back to plans and sessions" %}</a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

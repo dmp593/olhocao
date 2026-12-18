@@ -1,20 +1,45 @@
 {% extends "layouts/booking.html" %}
 {% load i18n %}
 
+{% block title %}{% trans "Cancel booking" %} · Olhó Cão{% endblock %}
+
 {% block booking_content %}
-  <section class="py-8 sm:py-12">
+  <section class="customer-payment-flow py-8 sm:py-12">
     <div class="ui-container">
       {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Cancel booking") subtitle=_("Review the booking and financial effect before confirming.") %}
       <div class="mx-auto max-w-4xl">
         {% include "hotel/partials/booking_summary.html" %}
-        {% if has_paid_payment %}
-          <div class="ui-alert ui-alert-warning mb-6"><strong>{% trans "Refund policy" %}</strong><p class="mt-1">{{ refund_notice }}</p></div>
+        {% if cancellation_quote.payment_under_review %}
+          <div class="ui-alert ui-alert-warning mb-6">
+            <div>
+              <p class="font-bold">{% trans "Payment under review" %}</p>
+              <p class="mt-1">{% trans "You can cancel now. The finance team must review your payment, and this cancellation will not submit an automatic refund." %}</p>
+            </div>
+          </div>
+        {% elif cancellation_quote.payment_id %}
+          <div class="ui-alert {% if cancellation_quote.requires_review %}ui-alert-warning{% else %}ui-alert-info{% endif %} mb-6">
+            <div>
+              <p class="font-bold">{% blocktranslate with amount=cancellation_quote.amount|floatformat:2 %}Automatic refund for this cancellation: {{ amount }} €{% endblocktranslate %}</p>
+              <p class="mt-1">{% blocktranslate with percentage=cancellation_quote.policy_percentage|floatformat:'-2' captured=cancellation_quote.captured|floatformat:2 %}The configured policy is {{ percentage }}% of the captured payment of {{ captured }} €.{% endblocktranslate %}</p>
+              {% if cancellation_quote.previously_reserved %}<p class="mt-1">{% blocktranslate with previous=cancellation_quote.previously_reserved|floatformat:2 %}Previous confirmed or pending refund requests account for {{ previous }} €.{% endblocktranslate %}</p>{% endif %}
+              {% if cancellation_quote.requires_review %}<p class="mt-1">{% trans "The finance team must review the remaining refund. Confirming the cancellation will not submit a new automatic refund." %}</p>{% endif %}
+            </div>
+          </div>
         {% else %}
-          <div class="ui-alert ui-alert-info mb-6"><strong>{% trans "No captured payment" %}</strong><p class="mt-1">{% trans "The open payment link will be disabled and no refund is needed." %}</p></div>
+          <div class="ui-alert ui-alert-info mb-6"><div><strong>{% trans "No captured payment" %}</strong><p class="mt-1">{% trans "Any open payment link will be closed. There is no captured amount to refund." %}</p></div></div>
         {% endif %}
-        {% url "hotel:booking_cancel" booking.id as action_url %}
-        {% url "hotel:booking_detail" booking.id as cancel_url %}
-        {% include "ui/confirmation_panel.html" with title=_("Cancel this booking?") description=_("The cancellation is recorded permanently. Any eligible refund is processed separately and can be retried safely if a provider is temporarily unavailable.") action_url=action_url confirm_label=_("Yes, cancel booking") cancel_url=cancel_url cancel_label=_("Keep booking") danger=True csrf_token=csrf_token only %}
+        <section class="ui-card" aria-labelledby="confirmation-title">
+          <h2 id="confirmation-title" class="text-xl font-bold text-primary-950">{% trans "Cancel this booking?" %}</h2>
+          {% if not cancellation_quote.payment_under_review %}
+            <p class="mt-2 text-primary-700">{% trans "The stay and its extras will be cancelled. You can follow the refund and its documents in the booking details." %}</p>
+          {% endif %}
+          <form method="post" action="{% url 'hotel:booking_cancel' booking.id %}" class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            {% csrf_token %}
+            <input type="hidden" name="cancellation_revision" value="{{ cancellation_revision }}">
+            <a class="ui-btn ui-btn-secondary" href="{% url 'hotel:booking_detail' booking.id %}">{% trans "Keep booking" %}</a>
+            <button type="submit" class="ui-btn ui-btn-danger">{% trans "Yes, cancel booking" %}</button>
+          </form>
+        </section>
       </div>
     </div>
   </section>

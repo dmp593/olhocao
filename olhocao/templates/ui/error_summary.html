@@ -1,0 +1,16 @@
+{% load i18n form_feedback %}
+{% if form.errors %}
+  {% form_error_summary form as summary %}
+  <div class="ui-alert ui-alert-danger mt-5 scroll-mt-24" role="alert"{% if focus != False %} tabindex="-1" data-error-focus{% endif %}>
+    {% if title %}<p class="font-bold">{{ title }}</p>{% elif summary.fields %}<h2 class="font-bold">{% trans "Please correct the following errors" %}</h2>{% endif %}
+    <ul class="mt-2 space-y-1">
+      {% for error in summary.general %}<li>{{ error }}</li>{% endfor %}
+      {% for field in summary.fields %}
+        <li>
+          {% if field.target %}<a class="font-semibold underline" href="#{{ field.target }}">{{ field.label }}</a>{% else %}<span class="font-semibold">{{ field.label }}</span>{% endif %}
+          <ul class="pl-4">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}

@@ -5,6 +5,7 @@ from datetime import date
 
 from django.db import models
 from django.db.models import Q
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import CustomerProfile
@@ -127,6 +128,10 @@ class Pet(models.Model):
         verbose_name=_("photo"),
         help_text=_("The photo of the pet"),
     )
+
+    @property
+    def photo_url(self):
+        return reverse("pets:photo", args=(self.pk,)) if self.pk and self.photo else ""
 
     medication = models.TextField(
         blank=True,

@@ -1,27 +1,144 @@
 {% extends "layouts/customer_portal.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Activity schedule" %} · OlhóCão{% endblock %}
+{% block title %}{% if selected_group %}{{ selected_group.title }} · {% endif %}{% trans "Activity schedule" %} · Olhó Cão{% endblock %}
 
 {% block portal_content %}
-  {% include "ui/page_header.html" with eyebrow=_("Schedule") title=_("Choose the next happy dog day") subtitle=_("Only sessions compatible with an active plan or pack can be confirmed.") %}
-  <div class="mt-8 grid gap-4 lg:grid-cols-2">
-    {% for session in sessions %}
-      <article class="ui-card flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-        <div>
-          <div class="flex flex-wrap gap-2">
-            <span class="ui-badge ui-badge-info">{{ session.catalog_type.name }}</span>
-            {% for level in session.eligible_levels.all %}<span class="ui-badge ui-badge-warning">{{ level.name }}</span>{% endfor %}
-          </div>
-          <h2 class="mt-3 font-serif text-xl font-bold text-primary-950">{{ session.title }}</h2>
-          <p class="mt-1 text-sm text-slate-600">{{ session.starts_at|date:"l, d F Y · H:i" }}–{{ session.ends_at|date:"H:i" }}</p>
-          <p class="mt-1 text-xs text-slate-500">{{ session.available_places }} {% trans "places available" %}</p>
-          {% if session.trainers.all %}<p class="mt-2 text-xs text-slate-500">{% trans "Team" %}: {% for trainer in session.trainers.all %}{{ trainer.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+<div class="customer-payment-flow mx-auto {% if selected_group %}max-w-6xl{% else %}max-w-4xl{% endif %}">
+  {% if not schedule_message %}
+    <a class="ui-back-link mb-4 min-h-11" href="{{ back_url }}">
+      <span aria-hidden="true">{% include "icons/arrow_left.html" with class="size-4" %}</span>
+      {% if selected_group %}{% trans "Back to session types" %}{% else %}{% trans "Back to plans and sessions" %}{% endif %}
+    </a>
+  {% endif %}
+
+  {% if selected_group %}
+    {% include "ui/page_header.html" with title=selected_group.title only %}
+  {% else %}
+    {% if groups %}{% trans "Choose the type of session you want to book." as schedule_subtitle %}{% endif %}
+    {% include "ui/page_header.html" with title=_("Activity schedule") subtitle=schedule_subtitle only %}
+  {% endif %}
+
+  {% if selected_entitlement %}
+    <div class="ui-card mb-6 flex flex-wrap items-center justify-between gap-3" id="schedule-plan-context">
+      <div class="flex min-w-0 items-center gap-3">
+        <span aria-hidden="true" class="shrink-0 rounded-full bg-accent-50 p-2 text-accent-800">{% include "icons/paw.html" with class="size-5" %}</span>
+        <div class="min-w-0">
+          <p class="font-bold text-primary-950">{{ selected_entitlement.pet.name }}</p>
+          <p class="text-sm text-primary-600">{{ selected_entitlement.display_name }}</p>
         </div>
-        {% if session.available_places %}<a class="ui-btn ui-btn-primary" href="{% url 'activities:reserve' session.pk %}">{% trans "Book" %}</a>{% else %}<span class="ui-badge ui-badge-danger">{% trans "Full" %}</span>{% endif %}
-      </article>
-    {% empty %}
-      {% include "ui/empty_state.html" with title=_("No sessions scheduled") description=_("The team is preparing the next dates.") %}
-    {% endfor %}
-  </div>
+      </div>
+      <div>
+        <p class="text-sm font-bold text-primary-800">{% include "activities/includes/plan_allowance.html" with entitlement=selected_entitlement only %}</p>
+        {% if selected_entitlement.current_period_end %}
+          <p class="mt-1 text-sm text-primary-600">{% trans "Access until" %} <time datetime="{{ selected_entitlement.current_period_end|date:'c' }}">{{ selected_entitlement.current_period_end|date:"SHORT_DATETIME_FORMAT" }}</time></p>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if schedule_message %}
+    <div class="ui-card">
+      <h2 class="font-serif text-xl font-bold text-primary-950">{% trans "No sessions available" %}</h2>
+      <p class="mt-2 text-primary-600">{{ schedule_message }}</p>
+      {% if not bookable_plans %}
+        <a class="ui-btn ui-btn-primary mt-4" href="{% url 'activities:offering_list' %}">{% trans "See services" %}</a>
+      {% else %}
+        <a class="ui-btn ui-btn-secondary mt-4" href="{{ back_url }}">{% if back_url == schedule_url %}{% trans "Back to session types" %}{% else %}{% trans "Back to plans and sessions" %}{% endif %}</a>
+      {% endif %}
+    </div>
+  {% elif selected_group %}
+    <section id="schedule-choice" aria-label="{% trans 'Choose a day and time' %}"{% if selected_entitlement %} aria-describedby="schedule-plan-context"{% endif %}>
+      {% if show_trainer_filter %}
+        <section class="mb-5" aria-labelledby="schedule-trainer-heading">
+          <h2 class="font-bold text-primary-950" id="schedule-trainer-heading">{% trans "Filter by trainer" %}</h2>
+          <ul class="mt-2 flex flex-wrap gap-2" role="list">
+            <li class="min-w-0">
+              <a class="ui-btn {% if selected_trainer or trainer_filter_active %}ui-btn-secondary{% else %}ui-btn-primary{% endif %}" href="{{ all_trainers_url }}#activity-calendar" {% if not selected_trainer and not trainer_filter_active %}aria-current="true"{% endif %}>{% trans "All trainers" %}</a>
+            </li>
+            {% for trainer in trainers %}
+              <li class="min-w-0">
+                <a class="ui-btn {% if trainer.selected %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{{ trainer.url }}#activity-calendar" {% if trainer.selected %}aria-current="true"{% endif %}>{{ trainer.name }}</a>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
+      <div class="activity-schedule-workspace">
+        <div class="activity-schedule-panels">
+          {% include "activities/includes/schedule_calendar.html" %}
+          <section class="min-w-0" id="schedule-times" aria-labelledby="schedule-time-heading">
+            {% if selected_date %}
+              <a class="activity-schedule-change-day ui-back-link min-h-11" href="#activity-calendar">
+                <span aria-hidden="true">{% include "icons/arrow_left.html" with class="size-4" %}</span>
+                {% trans "Change day" %}
+              </a>
+            {% endif %}
+            <h2 class="font-serif text-2xl font-bold text-primary-950" id="schedule-time-heading">{% trans "Available times" %}</h2>
+            {% if selected_date %}<p class="mt-1 text-primary-600"><time datetime="{{ selected_date|date:'Y-m-d' }}">{{ selected_date|date:"l" }}, {{ selected_date|date:"DATE_FORMAT" }}</time></p>{% endif %}
+            {% if sessions %}
+              <ul class="mt-4 space-y-3" role="list">
+                {% for session in sessions %}
+                  <li class="ui-card flex min-w-0 flex-wrap items-center justify-between gap-4">
+                    <div class="min-w-0">
+                      <h3 class="font-serif text-xl font-bold text-primary-950 tabular-nums" id="time-{{ session.pk }}">{% include "activities/includes/session_time.html" with session=session only %}</h3>
+                      <p class="mt-1 text-sm text-primary-600">
+                        {% include "activities/includes/session_duration.html" with session=session only %}
+                        <span aria-hidden="true"> · </span>
+                        {% blocktranslate count count=session.available_places %}{{ count }} place available{% plural %}{{ count }} places available{% endblocktranslate %}
+                      </p>
+                      <p class="mt-1 text-sm text-primary-600">{% if session.active_trainers %}{% trans "Team" %} · {% endif %}{% include "activities/includes/session_team.html" with trainers=session.active_trainers only %}</p>
+                    </div>
+                    <a class="ui-btn ui-btn-primary" href="{{ session.booking_url }}" aria-labelledby="pick-{{ session.pk }} time-{{ session.pk }}" id="pick-{{ session.pk }}">{% trans "Choose this time" %}</a>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <div class="ui-card mt-4">
+                <p class="text-primary-600">
+                  {% if selected_day_message %}
+                    {{ selected_day_message }}
+                  {% elif not calendar_month_has_available %}
+                    {% trans "There are no available times this month." %}
+                  {% elif calendar_only %}
+                    {% trans "Choose a day on the calendar to see available times." %}
+                  {% else %}
+                    {% trans "There are no available times for this selection." %}
+                  {% endif %}
+                </p>
+                {% if next_available_url %}
+                  <a class="ui-btn ui-btn-primary mt-4" href="{{ next_available_url }}#schedule-times">
+                    {% blocktranslate with date=next_available_date|date:"j b" %}Next available day · {{ date }}{% endblocktranslate %}
+                  </a>
+                {% elif calendar_end_message %}
+                  <p class="mt-3 text-sm text-primary-600">{{ calendar_end_message }}</p>
+                {% endif %}
+                {% if selected_trainer or trainer_filter_active %}<a class="ui-btn ui-btn-secondary mt-4" href="{{ all_trainers_url }}#activity-calendar">{% trans "Show all trainers" %}</a>{% endif %}
+              </div>
+            {% endif %}
+          </section>
+        </div>
+      </div>
+    </section>
+  {% elif groups %}
+    <ul class="space-y-3" role="list">
+      {% for group in groups %}
+        <li class="ui-card flex min-w-0 flex-wrap items-center justify-between gap-4">
+          <div class="min-w-0">
+            <h2 class="font-serif text-xl font-bold text-primary-950" id="group-title-{{ forloop.counter }}">{{ group.title }}</h2>
+            <p class="mt-1 text-sm text-primary-600">
+              {% trans "Next available day" %}<span aria-hidden="true"> · </span>
+              <strong class="font-bold text-primary-800"><time datetime="{{ group.next_session.starts_at|date:'Y-m-d' }}">{{ group.next_session.starts_at|date:"l, j b" }}</time></strong>
+            </p>
+            {% if group.day_count > 1 %}<p class="mt-1 text-sm text-primary-600">{% blocktranslate count count=group.day_count %}{{ count }} day available{% plural %}{{ count }} days available{% endblocktranslate %}</p>{% endif %}
+          </div>
+          <a class="ui-btn ui-btn-primary" href="{{ group.url }}#schedule-choice" aria-labelledby="group-action-{{ forloop.counter }} group-title-{{ forloop.counter }}" id="group-action-{{ forloop.counter }}">{% if group.day_count == 1 %}{% trans "See available times" %}{% else %}{% trans "Choose a day" %}{% endif %}</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% include "ui/empty_state.html" with title=_("No sessions available") description=_("There are no upcoming times available for your plans.") action_url=back_url action_label=_("Back to plans and sessions") only %}
+  {% endif %}
+</div>
 {% endblock %}

@@ -1,6 +1,7 @@
 import base64
 import json
-from datetime import timedelta
+import re
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from accounts.models import CustomerProfile
 from activities.models import (
@@ -22,14 +23,16 @@ from activities.models import (
     OfferingMode,
     OperationalClosure,
     ReservationStatus,
+    SessionSeries,
     SubscriptionManagementAction,
     SubscriptionManagementEvent,
     Trainer,
 )
-from activities.services.calendar import trainers_have_conflict
+from activities.services.calendar import materialize_session_series, trainers_have_conflict
+from activities.services.invoicing import _activity_document_line
 from activities.services.reservations import reserve_session
 from activities.tests.factories import create_offering, create_session
-from backoffice.catalog_forms import CatalogOfferForm
+from backoffice.catalog_forms import CatalogLevelForm, CatalogOfferForm
 from backoffice.forms import (
     ActivitySessionForm,
     HomeSlideForm,
@@ -53,6 +56,7 @@ from catalog.models import (
 from frontoffice.models import HomeSlide, HomeSlideKind, ServiceHighlight, SiteSettings
 from hotel.models import (
     BookingStatus,
+    CatalogItem,
     CatalogItemOrigin,
     CatalogItemType,
     CatalogSyncStatus,
@@ -106,8 +110,8 @@ class CustomerInvitationTests(TestCase):
                 "last_name": "Silva",
                 "email": "ana@example.com",
                 "username": "ana",
-                "phone": "912345678",
-                "vat": "123456789",
+                "phone": "00351 912 345 678",
+                "vat": "PT 123.456-789",
             },
         )
 
@@ -115,6 +119,7 @@ class CustomerInvitationTests(TestCase):
         self.assertRedirects(response, reverse("backoffice:user_detail", args=[user.pk]))
         self.assertFalse(user.has_usable_password())
         self.assertEqual(user.customer_profile.billing_phone, "912345678")
+        self.assertEqual(user.customer_profile.tax_number, "123456789")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("https://www.olhocao.pt/accounts/reset/", mail.outbox[0].body)
 
@@ -135,6 +140,27 @@ class CustomerInvitationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "already exists")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_invalid_fiscal_details_create_no_customer_or_invitation(self):
+        response = self.client.post(
+            reverse("backoffice:user_create"),
+            {
+                "first_name": "Ana",
+                "last_name": "Silva",
+                "email": "invalid-billing@example.com",
+                "username": "invalid-billing-details",
+                "phone": "1",
+                "vat": "123456780",
+            },
+            HTTP_ACCEPT_LANGUAGE="pt",
+        )
+
+        self.assertContains(response, "Introduza um NIF português válido.")
+        self.assertContains(response, "Introduza um número de telefone válido.")
+        self.assertFalse(
+            get_user_model().objects.filter(username="invalid-billing-details").exists()
+        )
         self.assertEqual(len(mail.outbox), 0)
 
 
@@ -538,12 +564,28 @@ class BackofficeCustomerManagementTests(TestCase):
         self.assertIn(self.customer.user_id, listed_user_ids)
         self.assertNotIn(self.staff.pk, listed_user_ids)
 
+    def test_customer_detail_uses_the_local_date_after_lisbon_midnight(self):
+        instant = datetime(2027, 5, 2, 23, 10, tzinfo=UTC)
+        with patch("django.utils.timezone.now", return_value=instant):
+            self.client.force_login(self.staff)
+            page = self.client.get(reverse("backoffice:user_detail", args=(self.customer.user_id,)))
+
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context["current_date"], date(2027, 5, 3))
+
     def test_staff_can_set_customer_password_with_django_validation(self):
+        url = reverse("backoffice:customer_password_set", args=(self.customer.user_id,))
+        rejected = self.client.post(
+            url,
+            {"new_password1": "A-new-strong-password-123", "new_password2": "Not-The-Same-123"},
+        )
+        self.assertContains(rejected, "data-error-focus", count=1)
+        self.assertContains(rejected, 'href="#id_new_password2"', count=1)
+        self.customer.user.refresh_from_db()
+        self.assertFalse(self.customer.user.check_password("A-new-strong-password-123"))
+
         response = self.client.post(
-            reverse(
-                "backoffice:customer_password_set",
-                args=(self.customer.user_id,),
-            ),
+            url,
             {
                 "new_password1": "A-new-strong-password-123",
                 "new_password2": "A-new-strong-password-123",
@@ -677,10 +719,11 @@ class ActivitySessionManagementTests(TestCase):
             default_capacity=12,
         )
 
-    def create_reserved_session(self, *, capacity=12, reservation_count=1):
+    def create_reserved_session(self, *, capacity=12, reservation_count=1, mode=OfferingMode.PACK):
         offering = create_offering(
             catalog_type=self.catalog_type,
             remote_id="session-management-offer",
+            mode=mode,
         )
         session = create_session(
             catalog_type=self.catalog_type,
@@ -707,10 +750,10 @@ class ActivitySessionManagementTests(TestCase):
             reserve_session(entitlement=entitlement, session=session, actor=customer.user)
         return session, offering
 
-    @staticmethod
-    def session_update_payload(session, **overrides):
+    def session_update_payload(self, session, **overrides):
         starts_at = timezone.localtime(session.starts_at).replace(second=0, microsecond=0)
         ends_at = timezone.localtime(session.ends_at).replace(second=0, microsecond=0)
+        edit = self.client.get(reverse("backoffice:activity_session_edit", args=[session.pk]))
         payload = {
             "title": session.title,
             "catalog_type": session.catalog_type_id,
@@ -720,6 +763,7 @@ class ActivitySessionManagementTests(TestCase):
             "ends_at": ends_at.strftime("%Y-%m-%dT%H:%M"),
             "capacity": session.capacity,
             "notes": session.notes,
+            "edit_revision": edit.context["form"]["edit_revision"].value(),
         }
         payload.update(overrides)
         return payload
@@ -764,12 +808,17 @@ class ActivitySessionManagementTests(TestCase):
             slug="flexible-session-tests",
             workflow=CatalogWorkflow.FLEXIBLE,
         )
-        response = self.client.get(reverse("backoffice:activity_session_create"))
-
-        self.assertContains(response, "ATL")
-        self.assertNotContains(response, "Grooming")
-        self.assertContains(response, "Session name")
-        self.assertContains(response, "Maximum number of dogs")
+        for language, name in (("pt", "ATL"), ("en", "Daycare")):
+            with self.subTest(language=language):
+                response = self.client.get(
+                    reverse("backoffice:activity_session_create"), HTTP_ACCEPT_LANGUAGE=language
+                )
+                main = re.search(r"<main\b[^>]*>(.*?)</main>", response.content.decode(), re.S)
+                self.assertIsNotNone(main)
+                self.assertIn(
+                    f'<option value="{self.catalog_type.pk}">{name}</option>', main.group(1)
+                )
+                self.assertNotIn("Grooming</option>", main.group(1))
 
     def test_overlapping_trainer_requires_an_explicit_audited_override(self):
         timed_type = CatalogType.objects.create(
@@ -816,6 +865,7 @@ class ActivitySessionManagementTests(TestCase):
         blocked = self.client.post(reverse("backoffice:activity_session_create"), payload)
 
         self.assertEqual(blocked.status_code, 200)
+        self.assertContains(blocked, "data-error-focus", count=1)
         self.assertContains(blocked, "overlapping session")
         self.assertFalse(ActivitySession.objects.filter(title="Treino sobreposto").exists())
 
@@ -831,6 +881,25 @@ class ActivitySessionManagementTests(TestCase):
         self.assertTrue(event.details["operational_override"])
         self.assertIn("dois treinadores", event.details["override_reason"])
         self.assertTrue(event.details["conflicts"])
+
+    def test_manual_update_rechecks_trainer_conflicts_after_taking_the_lock(self):
+        session = create_session(catalog_type=self.catalog_type)
+        trainer = Trainer.objects.create(name="Form trainer")
+        url = reverse("backoffice:activity_session_edit", args=[session.pk])
+        payload = self.session_update_payload(
+            session, title="Updated session", trainers=[trainer.pk]
+        )
+
+        with patch("backoffice.forms.trainers_have_conflict", side_effect=[False, True]) as check:
+            response = self.client.post(url, payload)
+
+        self.assertContains(
+            response, "One or more selected trainers already have an overlapping session."
+        )
+        self.assertTrue(check.call_args.kwargs["current"])
+        session.refresh_from_db()
+        self.assertNotEqual(session.title, payload["title"])
+        self.assertFalse(session.trainers.exists())
 
     def test_manual_closure_requires_the_same_audited_override(self):
         starts_at = timezone.localtime(timezone.now() + timedelta(days=5)).replace(
@@ -962,6 +1031,173 @@ class ActivitySessionManagementTests(TestCase):
         self.assertIn("rescheduled", mail.outbox[0].subject)
         self.assertIn("remains confirmed", mail.outbox[0].body)
 
+    def test_staff_cannot_move_a_reservation_outside_its_paid_access_even_with_override(self):
+        session, _ = self.create_reserved_session()
+        start = session.starts_at + timedelta(days=80)
+        payload = self.session_update_payload(
+            session,
+            starts_at=start.strftime("%Y-%m-%dT%H:%M"),
+            ends_at=(start + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
+            override_operational_rules="on",
+            override_reason="Operational authorization cannot extend paid access",
+        )
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(
+                reverse("backoffice:activity_session_edit", args=[session.pk]), payload
+            )
+
+        self.assertContains(response, "outside the paid access period")
+        original_time = session.starts_at
+        session.refresh_from_db()
+        self.assertEqual(session.starts_at, original_time)
+        self.assertFalse(session.events.exists())
+        self.assertEqual(callbacks, [])
+
+    def test_staff_cannot_move_a_reservation_into_a_week_without_subscription_uses(self):
+        session, _ = self.create_reserved_session(mode=OfferingMode.SUBSCRIPTION)
+        entitlement = session.reservations.get().entitlement
+        starts_at = timezone.localtime(session.starts_at)
+        next_monday = starts_at + timedelta(days=14 - starts_at.weekday())
+        for offset in range(entitlement.sessions_per_week_snapshot):
+            existing = create_session(catalog_type=session.catalog_type)
+            existing.starts_at = next_monday + timedelta(days=offset)
+            existing.ends_at = existing.starts_at + timedelta(hours=4)
+            existing.save(update_fields=("starts_at", "ends_at"))
+            reserve_session(
+                entitlement=entitlement, session=existing, actor=entitlement.customer.user
+            )
+
+        new_start = next_monday + timedelta(days=3)
+        response = self.client.post(
+            reverse("backoffice:activity_session_edit", args=[session.pk]),
+            self.session_update_payload(
+                session,
+                starts_at=new_start.strftime("%Y-%m-%dT%H:%M"),
+                ends_at=(new_start + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
+            ),
+        )
+
+        self.assertContains(response, "exceeds the weekly subscription limit")
+        self.assertFalse(session.events.exists())
+
+    def test_staff_cannot_create_an_overlap_with_an_existing_reservation(self):
+        session, _ = self.create_reserved_session(mode=OfferingMode.SUBSCRIPTION)
+        entitlement = session.reservations.get().entitlement
+        other = create_session(catalog_type=session.catalog_type, starts_in_days=10)
+        reserve_session(entitlement=entitlement, session=other, actor=entitlement.customer.user)
+        other_schedule = self.session_update_payload(other)
+
+        response = self.client.post(
+            reverse("backoffice:activity_session_edit", args=[session.pk]),
+            self.session_update_payload(
+                session, starts_at=other_schedule["starts_at"], ends_at=other_schedule["ends_at"]
+            ),
+        )
+
+        self.assertContains(response, "overlaps another reservation")
+        self.assertFalse(session.events.exists())
+
+    def test_staff_cannot_move_recorded_attendance(self):
+        session, _ = self.create_reserved_session()
+        session.reservations.update(status=ReservationStatus.NO_SHOW)
+        new_start = timezone.localtime(session.starts_at) + timedelta(days=1)
+        response = self.client.post(
+            reverse("backoffice:activity_session_edit", args=[session.pk]),
+            self.session_update_payload(
+                session,
+                starts_at=new_start.strftime("%Y-%m-%dT%H:%M"),
+                ends_at=(new_start + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
+            ),
+        )
+        self.assertContains(response, "after attendance or a late cancellation is recorded")
+        self.assertEqual(session.reservations.get().status, ReservationStatus.NO_SHOW)
+        self.assertFalse(session.events.exists())
+
+    def test_staff_cannot_change_series_activity_or_reuse_a_series_start(self):
+        day = timezone.localdate() + timedelta(days=7)
+        series = SessionSeries.objects.create(
+            catalog_type=self.catalog_type,
+            title="ATL semanal",
+            starts_on=day,
+            ends_on=day + timedelta(days=7),
+            weekdays=[day.isoweekday()],
+            starts_at_time=time(10),
+            ends_at_time=time(14),
+        )
+        materialize_session_series(series)
+        first, second = series.sessions.order_by("starts_at")
+        alternate_type = CatalogType.objects.create(
+            name="Other ATL",
+            slug="other-atl-series-test",
+            workflow=CatalogWorkflow.FULL_DAY_SLOT,
+            default_capacity=10,
+        )
+        second_dates = self.session_update_payload(second)
+        edit_url = reverse("backoffice:activity_session_edit", args=[first.pk])
+        wrong_activity = self.client.post(
+            edit_url, self.session_update_payload(first, catalog_type=alternate_type.pk)
+        )
+        self.assertContains(wrong_activity, "The schedule rule belongs to another catalog type.")
+        duplicate_start = self.client.post(
+            edit_url,
+            self.session_update_payload(
+                first, starts_at=second_dates["starts_at"], ends_at=second_dates["ends_at"]
+            ),
+        )
+        self.assertContains(
+            duplicate_start, "Another session in this series already starts at that time."
+        )
+        self.assertFalse(first.events.exists())
+        self.assertEqual(series.sessions.count(), 2)
+
+    def test_update_does_not_restore_session_cancelled_during_form_validation(self):
+        session = create_session(catalog_type=self.catalog_type)
+        check_trainers = ActivitySessionForm.lock_and_check_trainers
+
+        def cancel_then_check(form):
+            ActivitySession.objects.filter(pk=session.pk).update(is_cancelled=True)
+            return check_trainers(form)
+
+        with patch.object(ActivitySessionForm, "lock_and_check_trainers", cancel_then_check):
+            response = self.client.post(
+                reverse("backoffice:activity_session_edit", args=[session.pk]),
+                self.session_update_payload(session, title="Stale edit"),
+            )
+
+        self.assertContains(response, "A cancelled session cannot be changed.")
+        session.refresh_from_db()
+        self.assertTrue(session.is_cancelled)
+        self.assertNotEqual(session.title, "Stale edit")
+        self.assertFalse(session.events.exists())
+
+    def test_stale_session_edit_keeps_new_schedule_and_shows_reload_link(self):
+        session, _ = self.create_reserved_session()
+        edit_url = reverse("backoffice:activity_session_edit", args=[session.pk])
+        form_a = self.session_update_payload(session)
+        form_b = self.session_update_payload(session, notes="Keep this note for a fresh edit")
+        starts_at = timezone.localtime(session.starts_at + timedelta(days=1)).replace(
+            second=0, microsecond=0
+        )
+        form_a.update(
+            starts_at=starts_at.strftime("%Y-%m-%dT%H:%M"),
+            ends_at=(starts_at + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
+        )
+
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            self.assertRedirects(self.client.post(edit_url, form_a), reverse("backoffice:calendar"))
+            stale = self.client.post(edit_url, form_b)
+            unsigned = self.client.post(edit_url, {**form_b, "edit_revision": ""})
+
+        self.assertContains(stale, "This session changed while you were editing")
+        self.assertContains(stale, "Reload session details")
+        self.assertContains(stale, form_b["notes"])
+        self.assertContains(unsigned, "Reload session details")
+        session.refresh_from_db()
+        self.assertEqual(session.starts_at, starts_at)
+        self.assertEqual(session.notes, form_a["notes"])
+        self.assertEqual(session.events.count(), 1)
+        self.assertEqual(len(callbacks), 1)
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_non_schedule_session_edit_does_not_email_customer(self):
         session, _offering = self.create_reserved_session()
@@ -1053,12 +1289,23 @@ class CatalogManagementTests(TestCase):
         payload.update(overrides)
         return payload
 
-    def test_catalog_landing_links_to_dynamic_type_creation(self):
-        response = self.client.get(reverse("backoffice:catalog"))
+    def offer_confirmation(self, url, *, language="en"):
+        response = self.client.get(url, HTTP_ACCEPT_LANGUAGE=language)
+        self.assertContains(response, 'name="edit_confirmation"')
+        return response.context["form"]["edit_confirmation"].value()
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "ATL")
-        self.assertContains(response, reverse("backoffice:catalog_type_create"))
+    def test_catalog_landing_links_to_dynamic_type_creation(self):
+        for language, name in (("pt", "ATL"), ("en", "Daycare")):
+            with self.subTest(language=language):
+                response = self.client.get(
+                    reverse("backoffice:catalog"), HTTP_ACCEPT_LANGUAGE=language
+                )
+                self.assertEqual(response.status_code, 200)
+                main = re.search(r"<main\b[^>]*>(.*?)</main>", response.content.decode(), re.S)
+                self.assertIsNotNone(main)
+                detail = reverse("backoffice:catalog_type_detail", args=[self.catalog_type.pk])
+                self.assertIn(f'href="{detail}">{name}</a>', main.group(1))
+                self.assertIn(reverse("backoffice:catalog_type_create"), main.group(1))
 
     def test_catalog_type_links_to_central_optional_service_management(self):
         response = self.client.get(
@@ -1067,7 +1314,7 @@ class CatalogManagementTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Levels, prices and plans")
-        self.assertContains(response, "Optional services")
+        self.assertContains(response, "Manage extras")
         self.assertContains(
             response,
             f"{reverse('backoffice:catalog_optional_services')}?target=type:{self.catalog_type.pk}",
@@ -1146,10 +1393,14 @@ class CatalogManagementTests(TestCase):
             remote_id="grooming-catalog-extra",
         )
 
+        url = reverse("backoffice:catalog_optional_services")
+        target = f"type:{self.catalog_type.pk}"
+        baseline = self.client.get(url, {"target": target}).context["baseline_selection"]
         response = self.client.post(
-            reverse("backoffice:catalog_optional_services"),
+            url,
             {
-                "target": f"type:{self.catalog_type.pk}",
+                "target": target,
+                "baseline": baseline,
                 "add_on_ids": [grooming.catalog_offer_id],
             },
         )
@@ -1190,10 +1441,14 @@ class CatalogManagementTests(TestCase):
             created_by=self.staff,
         )
 
+        url = reverse("backoffice:catalog_optional_services")
+        target = f"type:{self.catalog_type.pk}"
+        baseline = self.client.get(url, {"target": target}).context["baseline_selection"]
         response = self.client.post(
-            reverse("backoffice:catalog_optional_services"),
+            url,
             {
-                "target": f"type:{self.catalog_type.pk}",
+                "target": target,
+                "baseline": baseline,
                 "add_on_ids": [second.catalog_offer_id],
             },
         )
@@ -1238,7 +1493,8 @@ class CatalogManagementTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Inherited from the whole type")
+        self.assertContains(response, "Assigned to every level")
+        self.assertContains(response, "Manage extras for the whole service")
         self.assertNotContains(
             response,
             f'name="add_on_ids" value="{grooming.catalog_offer_id}"',
@@ -1266,7 +1522,7 @@ class CatalogManagementTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "selection is no longer valid")
+        self.assertContains(response, "Choose a valid service destination.")
         self.assertFalse(AddOnAvailability.objects.exists())
 
     def test_optional_service_model_rejects_its_own_catalog_type(self):
@@ -1290,13 +1546,15 @@ class CatalogManagementTests(TestCase):
             association.full_clean()
 
     def test_staff_creates_sellable_offer_without_calling_toconline(self):
+        level = CatalogLevel.objects.create(catalog_type=self.catalog_type, name="Normal")
+        url = reverse("backoffice:catalog_offer_create", args=(self.catalog_type.pk,))
+        confirmation = self.offer_confirmation(url)
         with patch("backoffice.views.TocOnlineCatalogSynchronizer") as synchronizer:
             response = self.client.post(
-                reverse("backoffice:catalog_offer_create", args=(self.catalog_type.pk,)),
-                self.offer_payload(),
+                url, self.offer_payload(level=level.pk, edit_confirmation=confirmation)
             )
 
-        offer = CatalogOffer.objects.get(name="Passe semanal")
+        offer = CatalogOffer.objects.get(name_pt="Passe semanal")
         self.assertRedirects(
             response,
             reverse("backoffice:catalog_type_detail", args=(self.catalog_type.pk,)),
@@ -1304,8 +1562,247 @@ class CatalogManagementTests(TestCase):
         self.assertEqual(offer.catalog_item.origin, CatalogItemOrigin.WEBSITE)
         self.assertEqual(offer.catalog_item.sync_status, CatalogSyncStatus.PENDING)
         self.assertTrue(offer.catalog_item.item_code.startswith("OC-S-"))
+        self.assertEqual(offer.level, level)
         self.assertEqual(offer.activity_offering.included_sessions, 8)
         synchronizer.assert_not_called()
+
+    def test_repeated_create_uses_original_plan_and_fiscal_projection(self):
+        create_url = reverse("backoffice:catalog_offer_create", args=(self.catalog_type.pk,))
+        payload = self.offer_payload(edit_confirmation=self.offer_confirmation(create_url))
+        initial_projection_count = CatalogItem.objects.count()
+        first = self.client.post(create_url, payload)
+        self.assertEqual(first.status_code, 302)
+        offer = CatalogOffer.objects.get(catalog_type=self.catalog_type)
+
+        repeated = self.client.post(create_url, payload)
+
+        self.assertRedirects(
+            repeated,
+            reverse("backoffice:catalog_offer_edit", args=(self.catalog_type.pk, offer.pk)),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(CatalogOffer.objects.filter(catalog_type=self.catalog_type).count(), 1)
+        self.assertEqual(CatalogItem.objects.count(), initial_projection_count + 1)
+        self.assertEqual(offer.created_by, self.staff)
+        self.assertIsNotNone(offer.creation_token)
+
+        distinct_confirmation = self.offer_confirmation(create_url, language="pt")
+        self.assertEqual(
+            self.client.post(
+                create_url, {**payload, "edit_confirmation": distinct_confirmation}
+            ).status_code,
+            302,
+        )
+        self.assertEqual(CatalogOffer.objects.filter(catalog_type=self.catalog_type).count(), 2)
+
+    def test_creation_confirmation_cannot_be_used_by_another_user_or_catalog_type(self):
+        create_url = reverse("backoffice:catalog_offer_create", args=(self.catalog_type.pk,))
+        payload = self.offer_payload(edit_confirmation=self.offer_confirmation(create_url))
+        other_type = CatalogType.objects.create(
+            name="Training", workflow=CatalogWorkflow.TIMED_SLOT
+        )
+        other_url = reverse("backoffice:catalog_offer_create", args=(other_type.pk,))
+        self.assertEqual(self.client.post(other_url, payload).status_code, 409)
+
+        other_staff = create_account(username="second-catalog-manager", staff=True).user
+        self.client.force_login(other_staff)
+        self.assertEqual(self.client.post(create_url, payload).status_code, 409)
+        self.assertFalse(CatalogOffer.objects.filter(creation_token__isnull=False).exists())
+
+    def test_stale_price_edit_preserves_the_submitted_draft_and_saves_only_after_reload(self):
+        form = CatalogOfferForm(self.offer_payload(), catalog_type=self.catalog_type)
+        self.assertTrue(form.is_valid(), form.errors)
+        offer = form.save()
+        edit_url = reverse("backoffice:catalog_offer_edit", args=(self.catalog_type.pk, offer.pk))
+        first_confirmation = self.offer_confirmation(edit_url, language="en")
+        stale_confirmation = self.offer_confirmation(edit_url, language="pt")
+        first = self.client.post(
+            edit_url,
+            self.offer_payload(
+                unit_price_eur="42.13", is_public="", edit_confirmation=first_confirmation
+            ),
+            HTTP_ACCEPT_LANGUAGE="en",
+        )
+        self.assertEqual(first.status_code, 302)
+
+        conflict = self.client.post(
+            edit_url,
+            self.offer_payload(
+                name_en="My edit in the second tab", edit_confirmation=stale_confirmation
+            ),
+            HTTP_ACCEPT_LANGUAGE="pt",
+        )
+
+        self.assertContains(conflict, "O preço ou plano mudou enquanto o editava.", status_code=409)
+        self.assertContains(
+            conflict, "Abrir o formulário atual num novo separador", status_code=409
+        )
+        self.assertEqual(conflict.context["form"]["name_en"].value(), "My edit in the second tab")
+        self.assertTrue(conflict.context["form"]["is_public"].value())
+        offer.refresh_from_db()
+        self.assertEqual(offer.catalog_item.unit_price_eur, Decimal("42.13"))
+        self.assertEqual(offer.name_en, "Weekly pass")
+        self.assertFalse(offer.is_public)
+        self.assertFalse(offer.activity_offering.is_published)
+
+        fresh = self.offer_confirmation(edit_url, language="pt")
+        saved = self.client.post(
+            edit_url,
+            self.offer_payload(
+                name_en="My edit in the second tab",
+                unit_price_eur="42.13",
+                is_public="",
+                edit_confirmation=fresh,
+            ),
+            HTTP_ACCEPT_LANGUAGE="pt",
+        )
+        self.assertEqual(saved.status_code, 302)
+        offer.refresh_from_db()
+        self.assertEqual(offer.name_en, "My edit in the second tab")
+        self.assertEqual(offer.catalog_item.unit_price_eur, Decimal("42.13"))
+        self.assertFalse(offer.is_public)
+
+    def test_fiscal_change_preserves_an_unsynced_projection_that_has_been_sold(self):
+        flexible = CatalogType.objects.create(name="Grooming", workflow=CatalogWorkflow.FLEXIBLE)
+        payload = self.offer_payload(sale_mode=OfferingMode.ONE_OFF)
+        form = CatalogOfferForm(payload, catalog_type=flexible)
+        self.assertTrue(form.is_valid(), form.errors)
+        offer = form.save()
+        original_item = offer.catalog_item
+        customer = create_account(username="catalog-fiscal-snapshot")
+        entitlement = offer.activity_offering.entitlements.create(
+            customer=customer,
+            pet=create_pet(customer),
+            status=EntitlementStatus.ACTIVE,
+            unit_price_eur_snapshot=original_item.unit_price_eur,
+            item_name_snapshot=original_item.name,
+            merchant_reference="sold-before-catalog-sync",
+            provider_capture_id="paid-before-catalog-sync",
+        )
+        edit_url = reverse("backoffice:catalog_offer_edit", args=(flexible.pk, offer.pk))
+        confirmation = self.offer_confirmation(edit_url)
+
+        response = self.client.post(
+            edit_url,
+            {
+                **payload,
+                "unit_price_eur": "42.13",
+                "toconline_type": CatalogItemType.PRODUCT,
+                "edit_confirmation": confirmation,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        offer.refresh_from_db()
+        original_item.refresh_from_db()
+        self.assertEqual(offer.catalog_item.supersedes_id, original_item.pk)
+        self.assertTrue(offer.catalog_item.item_code.startswith("OC-P-"))
+        self.assertEqual(original_item.unit_price_eur, Decimal("79.90"))
+        self.assertFalse(original_item.is_active)
+        old_line = _activity_document_line(entitlement, offer.catalog_item)
+        self.assertEqual(old_line["item_type"], CatalogItemType.SERVICE)
+        self.assertEqual(old_line["unit_price"], 79.90)
+
+    def test_level_slug_is_unique_within_its_type(self):
+        level = CatalogLevel.objects.create(catalog_type=self.catalog_type, name="Normal")
+        payload = {"name_pt": "Normal", "slug": level.slug, "order": 0}
+        duplicate = CatalogLevelForm(payload, catalog_type=self.catalog_type)
+        edit = CatalogLevelForm(payload, catalog_type=self.catalog_type, instance=level)
+        other_type = CatalogType.objects.create(
+            name="Training", workflow=CatalogWorkflow.TIMED_SLOT
+        )
+        other = CatalogLevelForm(payload, catalog_type=other_type)
+
+        self.assertFalse(duplicate.is_valid())
+        self.assertIn("slug", duplicate.errors)
+        self.assertTrue(edit.is_valid(), edit.errors)
+        self.assertTrue(other.is_valid(), other.errors)
+        self.assertEqual(other.save().slug, level.slug)
+
+    def test_offer_translations_and_fiscal_name_are_language_independent(self):
+        with translation.override("en"):
+            form = CatalogOfferForm(
+                self.offer_payload(image_alt_pt="Cão no ATL", image_alt_en="Dog at daycare"),
+                catalog_type=self.catalog_type,
+            )
+            self.assertTrue(form.is_valid(), form.errors)
+            offer = form.save()
+            self.assertEqual(offer.name, "Weekly pass")
+            self.assertEqual(offer.image_alt, "Dog at daycare")
+
+        fiscal_item = offer.catalog_item
+        fiscal_item.toconline_id = "erp-translated-offer"
+        fiscal_item.save(update_fields=("toconline_id",))
+
+        with translation.override("pt"):
+            form = CatalogOfferForm(
+                self.offer_payload(
+                    name_en="Daycare pass",
+                    description_en="Access to daycare.",
+                    image_alt_pt="Cão no ATL",
+                    image_alt_en="Dog playing at daycare",
+                ),
+                catalog_type=self.catalog_type,
+                instance=offer,
+            )
+            self.assertTrue(form.is_valid(), form.errors)
+            form.save()
+            offer.refresh_from_db()
+            self.assertEqual(offer.name, "Passe semanal")
+            self.assertEqual(offer.description, "Acesso semanal ao ATL.")
+            self.assertEqual(offer.image_alt, "Cão no ATL")
+
+        self.assertEqual(offer.name_en, "Daycare pass")
+        self.assertEqual(offer.description_en, "Access to daycare.")
+        self.assertEqual(offer.image_alt_en, "Dog playing at daycare")
+        self.assertEqual(offer.catalog_item_id, fiscal_item.pk)
+        self.assertEqual(offer.catalog_item.name, "Passe semanal")
+        self.assertEqual(offer.catalog_item.description, "Acesso semanal ao ATL.")
+
+    def test_offer_cannot_be_published_on_an_inactive_type(self):
+        self.catalog_type.is_active = False
+        self.catalog_type.save(update_fields=("is_active",))
+        form = CatalogOfferForm(self.offer_payload(), catalog_type=self.catalog_type)
+        draft = CatalogOfferForm(self.offer_payload(is_public=""), catalog_type=self.catalog_type)
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("is_public", form.errors)
+        self.assertTrue(draft.is_valid(), draft.errors)
+        self.assertFalse(draft.save().activity_offering.is_published)
+
+    def test_published_offer_remains_editable_after_its_level_is_deactivated(self):
+        level = CatalogLevel.objects.create(catalog_type=self.catalog_type, name="Normal")
+        form = CatalogOfferForm(self.offer_payload(level=level.pk), catalog_type=self.catalog_type)
+        self.assertTrue(form.is_valid(), form.errors)
+        offer = form.save()
+        level.is_active = False
+        level.save(update_fields=("is_active",))
+
+        new_offer_form = CatalogOfferForm(
+            self.offer_payload(level=level.pk), catalog_type=self.catalog_type
+        )
+        edit_form = CatalogOfferForm(
+            self.offer_payload(level=level.pk, name_en="Updated weekly pass"),
+            catalog_type=self.catalog_type,
+            instance=offer,
+        )
+
+        self.assertFalse(new_offer_form.is_valid())
+        self.assertIn("level", new_offer_form.errors)
+        self.assertTrue(edit_form.is_valid(), edit_form.errors)
+        updated = edit_form.save()
+        self.assertEqual(updated.level_id, level.pk)
+        self.assertTrue(updated.activity_offering.is_published)
+        self.assertFalse(updated.activity_offering.is_available)
+
+    def test_offer_form_rejects_out_of_range_sale_terms(self):
+        for field in ("included_sessions", "validity_days", "cancellation_notice_hours"):
+            with self.subTest(field=field):
+                form = CatalogOfferForm(
+                    self.offer_payload(**{field: "65536"}), catalog_type=self.catalog_type
+                )
+                self.assertFalse(form.is_valid())
+                self.assertEqual(form.errors.as_data()[field][0].code, "max_value")
 
     def test_scheduled_offer_must_be_a_fiscal_service(self):
         form = CatalogOfferForm(
@@ -1349,6 +1846,49 @@ class CatalogManagementTests(TestCase):
         self.assertEqual(updated_offer.catalog_item.supersedes, original_item)
         self.assertEqual(updated_offer.catalog_item.unit_price_eur, Decimal("89.90"))
         self.assertFalse(original_item.is_active)
+
+    def test_editing_a_fiscal_type_respects_any_existing_publication_claim(self):
+        flexible = CatalogType.objects.create(name="Grooming", workflow=CatalogWorkflow.FLEXIBLE)
+        for attempted in (False, True):
+            with self.subTest(attempted=attempted):
+                payload = self.offer_payload(sale_mode=OfferingMode.ONE_OFF)
+                form = CatalogOfferForm(payload, catalog_type=flexible)
+                self.assertTrue(form.is_valid(), form.errors)
+                offer = form.save()
+                original = offer.catalog_item
+                original_code = original.item_code
+                if attempted:
+                    original.publication_started_at = timezone.now()
+                    original.sync_status = CatalogSyncStatus.UNCERTAIN
+                    original.save(update_fields=("publication_started_at", "sync_status"))
+                url = reverse("backoffice:catalog_offer_edit", args=(flexible.pk, offer.pk))
+                confirmation = self.offer_confirmation(url)
+                response = self.client.post(
+                    url,
+                    {
+                        **payload,
+                        "toconline_type": CatalogItemType.PRODUCT,
+                        "unit_price_eur": "42.13",
+                        "edit_confirmation": confirmation,
+                    },
+                )
+
+                self.assertEqual(response.status_code, 302)
+                offer.refresh_from_db()
+                original.refresh_from_db()
+                self.assertEqual(offer.catalog_item.toconline_type, CatalogItemType.PRODUCT)
+                self.assertTrue(offer.catalog_item.item_code.startswith("OC-P-"))
+                self.assertIsNone(offer.catalog_item.publication_started_at)
+                if attempted:
+                    self.assertEqual(offer.catalog_item.supersedes_id, original.pk)
+                    self.assertEqual(original.item_code, original_code)
+                    self.assertEqual(original.toconline_type, CatalogItemType.SERVICE)
+                    self.assertEqual(original.unit_price_eur, Decimal("79.90"))
+                    self.assertEqual(original.sync_status, CatalogSyncStatus.UNCERTAIN)
+                    self.assertFalse(original.is_active)
+                else:
+                    self.assertEqual(offer.catalog_item_id, original.pk)
+                    self.assertEqual(original.unit_price_eur, Decimal("42.13"))
 
     @patch("backoffice.views.TocOnlineCatalogSynchronizer")
     def test_catalog_can_be_synchronized_from_dedicated_page(self, synchronizer):
@@ -1405,6 +1945,7 @@ class SiteContentManagementTests(TestCase):
         routes = (
             reverse("backoffice:site_content"),
             reverse("backoffice:site_settings"),
+            reverse("backoffice:site_settings_section", args=("business",)),
             reverse("backoffice:site_content_collection", args=("slides",)),
             reverse("backoffice:site_content_create", args=("services",)),
             reverse(
@@ -1453,6 +1994,62 @@ class SiteContentManagementTests(TestCase):
         self.assertEqual(site_settings.public_email, "conteudo@example.com")
         self.assertEqual(site_settings.pricing_title_pt, "Preçário atualizado")
         self.assertEqual(site_settings.updated_by, self.staff)
+
+    def test_scoped_settings_update_both_languages_without_touching_other_areas(self):
+        url = reverse("backoffice:site_settings_section", args=("pricing",))
+        response = self.client.get(url)
+        self.assertNotContains(response, 'name="public_email"')
+        self.assertContains(response, reverse("frontoffice:pricing"))
+        payload = self.site_settings_payload()
+        original_email = payload["public_email"]
+        payload.update(
+            {
+                "pricing_title_pt": "Preços novos",
+                "pricing_title_en": "New prices",
+                "public_email": "out-of-scope@example.com",
+            }
+        )
+        self.assertRedirects(self.client.post(url, payload), url)
+        settings = SiteSettings.current()
+        self.assertEqual(settings.pricing_title_pt, "Preços novos")
+        self.assertEqual(settings.pricing_title_en, "New prices")
+        self.assertEqual(settings.public_email, original_email)
+        self.assertEqual(
+            self.client.get(
+                reverse("backoffice:site_settings_section", args=("other",))
+            ).status_code,
+            404,
+        )
+
+    def test_hidden_slide_is_not_public_until_image_and_publication_are_valid(self):
+        existing_slide = HomeSlide.objects.filter(kind=HomeSlideKind.HERO).first()
+        payload = self.home_slide_payload(existing_slide)
+        payload.update(
+            {
+                "kind": HomeSlideKind.BENEFIT,
+                "title_pt": "Conteúdo oculto",
+                "title_en": "Hidden site content",
+                "order": 10,
+            }
+        )
+        payload.pop("is_active", None)
+        create = reverse("backoffice:site_content_create", args=("slides",))
+        self.assertFalse(self.client.get(create).context["form"]["is_active"].value())
+        self.assertRedirects(
+            self.client.post(create, payload),
+            reverse("backoffice:site_content_collection", args=("slides",)),
+        )
+        slide = HomeSlide.objects.get(title_en="Hidden site content")
+        self.assertFalse(slide.is_active)
+        self.assertNotContains(self.client.get(reverse("frontoffice:home")), "Hidden site content")
+        payload["is_active"] = "on"
+        edit = reverse("backoffice:site_content_edit", args=("slides", slide.pk))
+        self.assertContains(
+            self.client.post(edit, payload),
+            "Choose an image before publishing this content.",
+        )
+        slide.refresh_from_db()
+        self.assertFalse(slide.is_active)
 
     def test_staff_creates_bilingual_service_card_without_changing_templates(self):
         response = self.client.post(
@@ -1507,6 +2104,8 @@ class SiteContentManagementTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Use an HTTPS Google Maps embed URL")
+        self.assertContains(response, "data-error-focus", count=1)
+        self.assertContains(response, 'href="#id_maps_embed_url"', count=1)
 
     def test_public_partner_and_social_links_require_https(self):
         partner = PartnerForm(

@@ -1,4 +1,7 @@
 function catalogCsrfToken() {
+  const pageToken = document.querySelector('meta[name="csrf-token"]')?.content ||
+    document.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+  if (pageToken && pageToken !== "NOTPROVIDED") return pageToken;
   const cookie = document.cookie
     .split(";")
     .map((value) => value.trim())

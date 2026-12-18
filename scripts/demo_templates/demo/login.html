@@ -1,0 +1,53 @@
+{% extends "accounts/login.html" %}
+
+{% block auth_content %}
+  {{ block.super }}
+  <details class="mt-4 min-w-0 break-words rounded-xl border border-primary-200 bg-primary-50 px-4 py-3" data-demo-test-accounts>
+    <summary class="cursor-pointer font-bold text-primary-950">
+      {% if request.LANGUAGE_CODE == "pt" %}Contas de teste{% else %}Test accounts{% endif %}
+    </summary>
+    <p class="mt-3 text-sm text-primary-700">
+      {% if request.LANGUAGE_CODE == "pt" %}
+        Os pagamentos e documentos são fictícios e ficam na demo local.
+        Use apenas dados fictícios nesta demo offline.
+      {% else %}
+        Payments and documents are fictional and stay in the local demo.
+        Use fictional data in this offline demo.
+      {% endif %}
+    </p>
+    <ul class="mt-3 divide-y divide-primary-200">
+      {% for account in test_accounts %}
+        <li class="py-3 text-sm text-primary-700">
+          <strong class="text-primary-950">{{ account.name }}</strong>
+          <p>{% if request.LANGUAGE_CODE == "pt" %}{{ account.scenario_pt }}{% else %}{{ account.scenario_en }}{% endif %}</p>
+          <button type="button" class="ui-btn ui-btn-secondary mt-2 max-w-full whitespace-normal px-2 text-center"
+                  data-demo-username="{{ account.username }}" data-demo-password="{{ account.password }}"
+                  aria-label="{% if request.LANGUAGE_CODE == 'pt' %}Preencher para{% else %}Fill for{% endif %} {{ account.name }}" hidden>
+            <span class="min-w-0 break-words">{% if request.LANGUAGE_CODE == "pt" %}Preencher{% else %}Fill in{% endif %}</span>
+          </button>
+        </li>
+      {% endfor %}
+    </ul>
+  </details>
+{% endblock %}
+
+{% block scripts %}
+  {{ block.super }}
+  <script {% csp_nonce_attr %}>
+    (() => {
+      const accounts = document.querySelector("[data-demo-test-accounts]");
+      const username = document.getElementById("id_username");
+      const password = username?.form?.elements.namedItem("password");
+      if (!accounts || !(username instanceof HTMLInputElement) || !(password instanceof HTMLInputElement)) return;
+
+      accounts.querySelectorAll("button[data-demo-username]").forEach((button) => {
+        button.addEventListener("click", () => {
+          username.value = button.dataset.demoUsername;
+          password.value = button.dataset.demoPassword;
+          username.focus();
+        });
+        button.hidden = false;
+      });
+    })();
+  </script>
+{% endblock %}

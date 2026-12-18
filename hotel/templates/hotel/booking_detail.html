@@ -1,11 +1,19 @@
 {% extends "layouts/booking.html" %}
 {% load i18n static %}
 
+{% block title %}{% trans "Booking details" %} · Olhó Cão{% endblock %}
+
 {% block booking_content %}
-  <section class="py-8 sm:py-12">
-    <div class="ui-container">
-      {% if request.user.is_staff %}
-        {% url "backoffice:dashboard" as booking_list_url %}
+  <section class="customer-payment-flow{% if request.user.is_staff %} py-8 sm:py-12{% endif %}">
+    <div{% if request.user.is_staff %} class="ui-container"{% endif %}>
+      {% if payments_return_url %}
+        {% firstof payments_return_url as booking_list_url %}
+        {% trans "Back to payments" as booking_list_label %}
+      {% elif overview_return_url %}
+        {% firstof overview_return_url as booking_list_url %}
+        {% trans "Back to today" as booking_list_label %}
+      {% elif request.user.is_staff %}
+        {% firstof hotel_management_url as booking_list_url %}
         {% trans "Back to hotel management" as booking_list_label %}
       {% else %}
         {% url "hotel:booking_list" as booking_list_url %}
@@ -21,16 +29,22 @@
             {% include "hotel/partials/booking_status.html" with booking=booking only %}
           </div>
           <p class="ui-subtitle">
-            {% if booking.status == "payment_disputed" %}
-              {% trans "Payment disputed — service and fiscal review required" %}
+            {% if customer_payment %}
+              {{ customer_payment.reason }}
             {% elif booking.status == "cancelled" %}
               {% trans "This booking is cancelled" %}
+            {% elif payment_refund_review %}
+              {% trans "Payment under review" %}
+            {% elif booking.status == "payment_disputed" %}
+              {% trans "Payment disputed — service and fiscal review required" %}
+            {% elif booking.status == "pending" %}
+              {% trans "Awaiting payment confirmation" %}
             {% elif booking.status == "complimentary" %}
               {% trans "Confirmed complimentary stay" %}
             {% elif booking.is_past %}
-              {% trans "Completed stay" %}
+              {% trans "Scheduled stay dates have passed" %}
             {% elif booking.is_active %}
-              {% trans "Currently active" %}
+              {% trans "Within the scheduled stay dates" %}
             {% elif booking.is_upcoming %}
               {% trans "Upcoming stay" %}
             {% else %}
@@ -40,20 +54,52 @@
         </div>
 
         <div class="flex flex-wrap gap-2">
+          {% if customer_payment %}
+            {% if customer_payment.checkout_url %}
+              <a href="{{ customer_payment.checkout_url }}" class="ui-btn ui-btn-primary">{{ customer_payment.action_label }}</a>
+            {% elif customer_payment.action_url %}
+              {% if payment_verification_pending %}
+                {% if can_verify_payment %}<a href="#booking-payment-title" class="ui-btn ui-btn-secondary">{{ customer_payment.action_label }}</a>{% endif %}
+              {% else %}
+                <a href="{{ customer_payment.action_url }}" class="ui-btn ui-btn-primary">{{ customer_payment.action_label }}</a>
+              {% endif %}
+            {% endif %}
+          {% elif booking.status == "pending" and not payment_refund_review %}
+            {% if not payment_verification_pending and not checkout_price_error %}
+              {% if request.user.is_staff %}
+                <a href="{{ payment_retry_url }}" class="ui-btn ui-btn-primary ui-btn-compact">{% trans "Send link for payment" %}</a>
+              {% elif payment_url %}
+                <a href="{{ payment_url }}" class="ui-btn ui-btn-primary ui-btn-compact">{% trans "Complete Payment" %}</a>
+              {% else %}
+                <a href="{{ payment_retry_url }}" class="ui-btn ui-btn-primary ui-btn-compact">{% trans "Try payment again" %}</a>
+              {% endif %}
+            {% endif %}
+            {% if payment_verification_pending and can_verify_payment %}
+              <a href="#booking-payment-title" class="ui-btn ui-btn-secondary ui-btn-compact">{% trans "Payment status" %}</a>
+            {% endif %}
+          {% endif %}
+          {% if refunded_capture_review %}
+            <p class="ui-alert ui-alert-warning w-full">{% trans "Easypay reports this payment was already refunded. Financial review is required." %}</p>
+          {% endif %}
           {% if booking.toconline_sale_document_id %}
             <a href="{% url 'hotel:booking_pdf' booking.id %}" target="_blank" rel="noopener noreferrer" class="ui-btn ui-btn-secondary ui-btn-compact">
-              {% include "icons/pdf.html" with class="size-4" %}{% trans "Download document" %}
+              {% include "icons/pdf.html" with class="size-4" %}{% trans "View invoice-receipt" %}
             </a>
+          {% endif %}
+          {% if booking.toconline_amend_document_id %}
+            <a href="{% url 'hotel:booking_credit_pdf' booking.id %}" target="_blank" rel="noopener noreferrer" class="ui-btn ui-btn-secondary ui-btn-compact">{% include "icons/pdf.html" with class="size-4" %}{% trans "View credit note" %}</a>
           {% endif %}
           {% if staff_can_adjust_price %}
             <a href="{% url 'hotel:booking_price_adjustment' booking.id %}" class="ui-btn ui-btn-secondary ui-btn-compact">
               {% include "icons/receipt_percent.html" with class="size-4" %}{% trans "Adjust final price" %}
             </a>
           {% endif %}
-          {% if booking.can_modify or staff_can_manage_booking %}
-            <a href="{% url 'hotel:booking_modify' booking.id %}" class="ui-btn ui-btn-secondary ui-btn-compact">
-              {% include "icons/pencil_square.html" with class="size-4" %}{% trans "Change dates" %}
-            </a>
+          {% if not payment_refund_review %}
+            {% if booking.can_modify or staff_can_manage_booking %}
+              <a href="{% url 'hotel:booking_modify' booking.id %}" class="ui-btn ui-btn-secondary ui-btn-compact">
+                {% include "icons/pencil_square.html" with class="size-4" %}{% trans "Change dates" %}
+              </a>
+            {% endif %}
           {% endif %}
           {% if booking.can_cancel or staff_can_manage_booking %}
             <a href="{% url 'hotel:booking_cancel_confirm' booking.id %}" class="ui-btn ui-btn-danger-outline ui-btn-compact">
@@ -63,24 +109,42 @@
         </div>
       </header>
 
-      {% include "hotel/partials/booking_summary.html" %}
+      {% if request.user.is_staff %}
+        <nav class="mb-5 flex flex-wrap gap-2" aria-label="{% trans 'Booking shortcuts' %}">
+          <a class="ui-btn ui-btn-secondary" href="#booking-customer-title">{% trans "Contact details" %}</a>
+          {% for stay in booking.stays.all %}
+            {% if stay.has_care_details %}
+              <a class="ui-btn ui-btn-secondary" href="#stay-{{ stay.pk }}-care">{% blocktranslate with dog=stay.pet.name %}Care for {{ dog }}{% endblocktranslate %}</a>
+            {% endif %}
+            <a class="ui-btn ui-btn-secondary" href="#stay-{{ stay.pk }}-media">{% blocktranslate with dog=stay.pet.name %}Photos for {{ dog }}{% endblocktranslate %}</a>
+          {% endfor %}
+        </nav>
+      {% endif %}
+      {% if request.user.is_staff %}
+        {% include "hotel/partials/booking_summary.html" %}
+        {% if not booking_currency_error and booking.total_price_eur > 0 %}<div class="mb-6">{% include "hotel/partials/refund_policy.html" with percentage=booking.refund_percentage_display only %}</div>{% endif %}
+      {% endif %}
 
-      <div class="grid gap-8 lg:grid-cols-3">
+      <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
         <div class="space-y-6 lg:col-span-2">
           <h2 class="flex items-center gap-2 font-serif text-2xl font-bold text-primary-950">
             {% include "icons/pet_hotel.html" with class="size-6 text-accent-600" %}{% trans "Stays" %}
           </h2>
           {% for stay in booking.stays.all %}
-            {% include "hotel/partials/booking_stay_detail.html" with stay=stay can_edit=request.user.is_staff only %}
+            {% include "hotel/partials/booking_stay_detail.html" with stay=stay can_edit=request.user.is_staff origin=request.get_full_path only %}
           {% endfor %}
+          {% if customer_payment %}
+            {% include "hotel/partials/booking_summary.html" with price_only=True %}
+            {% if not booking_currency_error and booking.total_price_eur > 0 %}{% include "hotel/partials/refund_policy.html" with percentage=booking.refund_percentage_display only %}{% endif %}
+          {% endif %}
         </div>
 
-        <aside class="space-y-6" aria-label="{% trans 'Booking management' %}">
+        <aside class="order-first space-y-6 lg:order-last"{% if request.user.is_staff %} aria-label="{% trans 'Booking management' %}"{% endif %}>
           {% if request.user.is_staff %}{% include "hotel/partials/booking_customer_card.html" %}{% endif %}
           {% include "hotel/partials/booking_payment_card.html" %}
           {% if booking.notes %}
             <section class="ui-card" aria-labelledby="booking-notes-title">
-              <h2 id="booking-notes-title" class="flex items-center gap-2 font-serif text-lg font-bold text-primary-950">
+              <h2 id="booking-notes-title" class="hotel-detail-anchor flex items-center gap-2 font-serif text-lg font-bold text-primary-950">
                 {% include "icons/clipboard.html" with class="size-5 text-accent-600" %}{% trans "Booking notes" %}
               </h2>
               <div class="mt-4 text-primary-700">{{ booking.notes|linebreaks }}</div>

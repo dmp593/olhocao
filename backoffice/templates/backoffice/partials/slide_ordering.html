@@ -1,0 +1,72 @@
+{% load i18n %}
+
+<div class="management-carousel-editor" data-slide-ordering data-position-label="{% blocktrans with order='%position%' total='%total%' %}Position {{ order }} of {{ total }}{% endblocktrans %}">
+  {% csrf_token %}
+  {% if slide_carousels.0.entries|length > 1 or slide_carousels.1.entries|length > 1 %}
+    <div class="management-site-hint" data-slide-order-help hidden>
+      <p>{% trans "Drag the handle or use the up and down buttons. Changes are saved automatically." %}</p>
+    </div>
+  {% endif %}
+  {% for carousel in slide_carousels %}
+    <section class="management-site-panel management-carousel-panel" aria-labelledby="carousel-{{ carousel.kind }}"
+        {% if carousel.entries|length > 1 %}
+          data-slide-kind="{{ carousel.kind }}"
+          data-order-url="{% url 'backoffice:home_slide_order' carousel.kind %}"
+          data-revision="{{ carousel.revision }}"
+          data-saving-message="{% trans 'Saving slide order…' %}"
+          data-saved-message="{% trans 'Slide order saved.' %}"
+          data-error-message="{% trans 'The slide order could not be saved. Try again.' %}"
+        {% endif %}>
+      <header class="management-site-panel-heading">
+        <h2 id="carousel-{{ carousel.kind }}">{{ carousel.label }}</h2>
+        <div class="management-carousel-feedback">
+          <p data-slide-status role="status" aria-atomic="true"></p>
+          <a data-slide-reload class="management-site-link" href="{% url 'backoffice:site_content_collection' 'slides' %}" hidden>{% trans "Reload carousels" %}</a>
+        </div>
+      </header>
+      {% if carousel.entries %}
+        <div class="management-site-list-row management-site-list-labels management-carousel-labels" aria-hidden="true">
+          <span>{% trans "Content" %}</span><span>{% trans "Status" %}</span><span>{% trans "Last change" %}</span><span></span>
+        </div>
+        <ol class="management-site-content-list" data-slide-list>
+          {% for entry in carousel.entries %}
+            <li class="management-site-list-row management-carousel-row" data-slide-id="{{ entry.pk }}">
+              <div class="management-site-entry management-carousel-entry">
+                {% if carousel.entries|length > 1 %}
+                  <span class="management-carousel-handle" data-slide-drag aria-hidden="true" hidden>
+                    {% include "icons/drag_handle.html" with class="size-5" %}
+                  </span>
+                {% endif %}
+                {% if entry.image_url %}<img src="{{ entry.image_url }}" alt="" width="84" height="57" loading="lazy" draggable="false">{% endif %}
+                <div>
+                  <strong>{{ entry }}</strong>
+                  <small data-slide-position id="carousel-position-{{ entry.pk }}">{% blocktrans with order=forloop.counter total=carousel.entries|length %}Position {{ order }} of {{ total }}{% endblocktrans %}</small>
+                </div>
+              </div>
+              <div class="management-carousel-publication">
+                <span class="management-payment-badge {% if entry.is_active %}management-payment-badge-success{% endif %}">{% if entry.is_active %}{% trans "Published" %}{% else %}{% trans "Hidden" %}{% endif %}</span>
+              </div>
+              <div class="management-site-list-meta">
+                <time datetime="{{ entry.updated_at|date:'c' }}" data-slide-date>{{ entry.updated_at|date:"j M Y" }}</time>
+                <small data-slide-editor>{% if entry.updated_by %}{{ entry.updated_by.get_full_name|default:entry.updated_by.username }}{% endif %}</small>
+              </div>
+              <div class="management-site-list-action management-carousel-actions">
+                {% if carousel.entries|length > 1 %}
+                  <div class="management-carousel-moves" data-slide-moves hidden>
+                    <button class="management-carousel-move" type="button" data-slide-move="up" {% if forloop.first %}aria-disabled="true"{% endif %}
+                        aria-label="{% blocktrans with title=entry %}Move {{ title }} up{% endblocktrans %}" aria-describedby="carousel-position-{{ entry.pk }}">{% include "icons/chevron_down.html" with class="size-4 rotate-180" %}</button>
+                    <button class="management-carousel-move" type="button" data-slide-move="down" {% if forloop.last %}aria-disabled="true"{% endif %}
+                        aria-label="{% blocktrans with title=entry %}Move {{ title }} down{% endblocktrans %}" aria-describedby="carousel-position-{{ entry.pk }}">{% include "icons/chevron_down.html" with class="size-4" %}</button>
+                  </div>
+                {% endif %}
+                <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:site_content_edit' 'slides' entry.pk %}">{% trans "Edit" %}<span class="sr-only"> {{ entry }}</span></a>
+              </div>
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        {% include "ui/empty_state.html" with title=_("No content yet") description=_("Add the first item to this section.") %}
+      {% endif %}
+    </section>
+  {% endfor %}
+</div>

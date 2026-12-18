@@ -14,23 +14,26 @@ function initializeBookingDates() {
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
 
-  startDateInput.value ||= toDateInputValue(today);
-  endDateInput.value ||= toDateInputValue(tomorrow);
+  const preserveSubmittedValues = startDateInput.form?.dataset.bound === "true";
+  if (!preserveSubmittedValues) {
+    startDateInput.value ||= toDateInputValue(today);
+    endDateInput.value ||= toDateInputValue(tomorrow);
+  }
 
-  const updateCheckoutMinimum = () => {
+  const updateCheckoutMinimum = (adjustValue) => {
     if (!startDateInput.value) return;
 
     const minimumCheckout = new Date(`${startDateInput.value}T12:00:00`);
     minimumCheckout.setDate(minimumCheckout.getDate() + 1);
     const minimumValue = toDateInputValue(minimumCheckout);
     endDateInput.min = minimumValue;
-    if (!endDateInput.value || endDateInput.value < minimumValue) {
+    if (adjustValue && (!endDateInput.value || endDateInput.value < minimumValue)) {
       endDateInput.value = minimumValue;
     }
   };
 
-  startDateInput.addEventListener("change", updateCheckoutMinimum);
-  updateCheckoutMinimum();
+  startDateInput.addEventListener("change", () => updateCheckoutMinimum(true));
+  updateCheckoutMinimum(false);
 }
 
 function initializePetSelection() {
@@ -49,7 +52,19 @@ function initializePetSelection() {
   }
 }
 
+function initializeErrorLinks() {
+  document.querySelectorAll('[data-error-focus] a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", (event) => {
+      const target = document.getElementById(link.getAttribute("href").slice(1));
+      if (!target || target.disabled) return;
+      event.preventDefault();
+      target.focus();
+    });
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initializeBookingDates();
   initializePetSelection();
+  initializeErrorLinks();
 });

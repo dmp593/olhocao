@@ -1,38 +1,70 @@
 {% extends "layouts/customer_portal.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Confirm service" %} · OlhóCão{% endblock %}
+{% block title %}{% trans "Confirm service" %} · Olhó Cão{% endblock %}
 
 {% block portal_content %}
+<div class="customer-payment-flow">
+  {% firstof checkout_quote.name offering.catalog_offer.name as checkout_name %}
   {% if activity_reservation %}
-    {% include "ui/page_header.html" with eyebrow=_("Optional service") title=offering.catalog_item.name subtitle=_("This service will be associated with the selected activity day. The team confirms the exact appointment.") %}
-  {% else %}
-    {% include "ui/page_header.html" with eyebrow=_("Secure checkout") title=offering.catalog_item.name subtitle=_("Select the dog who will use this service. Payment and card authorization take place securely at Easypay.") %}
+    {% trans "The team confirms the appointment for this extra service." as checkout_subtitle %}
+  {% elif not checkout_quote and not no_pets %}
+    {% trans "Choose the dog who will use this service." as checkout_subtitle %}
   {% endif %}
-  <div class="mx-auto mt-8 max-w-2xl ui-card">
-    <dl class="grid gap-4 rounded-2xl bg-primary-50 p-5 sm:grid-cols-2">
-      <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Type" %}</dt><dd class="mt-1 font-semibold">{{ offering.get_mode_display }}</dd></div>
-      <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Price" %}</dt><dd class="mt-1 font-semibold">{% if promotion_quote %}<span class="text-primary-500 line-through">{{ offering.price_eur }} €</span> <span class="ml-2 text-accent-700">{{ promotion_quote.total_amount_eur }} €</span>{% else %}{{ offering.price_eur }} €{% endif %}</dd></div>
-      {% if offering.mode == "pack" %}
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Includes" %}</dt><dd>{% blocktranslate count counter=offering.included_sessions %}{{ counter }} session{% plural %}{{ counter }} sessions{% endblocktranslate %}</dd></div>
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Valid for" %}</dt><dd>{{ offering.validity_days }} {% trans "days" %}</dd></div>
-      {% elif offering.mode == "subscription" %}
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Weekly limit" %}</dt><dd>{% blocktranslate count counter=offering.sessions_per_week %}{{ counter }} session{% plural %}{{ counter }} sessions{% endblocktranslate %}</dd></div>
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Billing" %}</dt><dd>{{ offering.get_billing_frequency_display }}</dd></div>
+  <div class="mx-auto max-w-2xl">
+    <a class="ui-back-link mb-4 min-h-11" href="{% if activity_reservation %}{% url 'activities:reservation_add_ons' activity_reservation.pk %}{% else %}{% url 'activities:offering_list' %}{% endif %}">
+      <span aria-hidden="true">{% include "icons/arrow_left.html" with class="size-4" %}</span>
+      {% trans "Back to services" %}
+    </a>
+    {% include "ui/page_header.html" with title=checkout_name subtitle=checkout_subtitle only %}
+  </div>
+  <div class="mx-auto max-w-2xl">{% include "ui/error_summary.html" with form=form only %}{% if form.non_field_errors %}<p class="mt-3"><a class="ui-link" href="{{ request.path }}">{% trans "Start a new purchase review" %}</a></p>{% endif %}</div>
+  <div class="mx-auto mt-6 max-w-2xl ui-card">
+    {% if checkout_quote %}
+      <h2 class="mb-4 text-xl font-bold text-primary-950">{% trans "Review your purchase" %}</h2>
+      {% if pending_checkout %}
+        <p class="ui-alert ui-alert-info mb-4 text-sm">{% trans "You already started this purchase. The amount and terms below are the ones saved for that payment." %}{% if pending_checkout.payment_expires_at %} {% blocktranslate with expiry=pending_checkout.payment_expires_at|date:'SHORT_DATETIME_FORMAT' %}Its payment link expires on {{ expiry }}.{% endblocktranslate %}{% endif %}</p>
       {% endif %}
-      {% if activity_reservation %}
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Dog" %}</dt><dd class="mt-1 font-semibold">{{ activity_reservation.pet.name }}</dd></div>
-        <div><dt class="text-xs font-bold uppercase text-slate-500">{% trans "Activity date" %}</dt><dd class="mt-1 font-semibold">{{ activity_reservation.session.starts_at|date:"d/m/Y" }}</dd></div>
-      {% endif %}
-    </dl>
+      <dl class="grid grid-cols-1 gap-3 rounded-2xl bg-primary-50 p-4 sm:grid-cols-2 sm:gap-4 sm:p-5">
+        {% if checkout_quote.discount %}
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Original price" %}</dt><dd data-checkout-original>{{ checkout_quote.unit_price|floatformat:2 }} {{ checkout_quote.currency }}</dd></div>
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Discount" %}{% if checkout_quote.promotion_code %} · {{ checkout_quote.promotion_code }}{% endif %}</dt><dd data-checkout-discount>−{{ checkout_quote.discount|floatformat:2 }} {{ checkout_quote.currency }}</dd></div>
+        {% endif %}
+        <div class="sm:col-span-2"><dt class="text-sm font-bold text-primary-700">{% if checkout_quote.mode == 'subscription' %}{% trans "Total per billing cycle" %}{% else %}{% trans "Total to pay" %}{% endif %}</dt><dd class="mt-1 text-3xl font-bold text-primary-950" data-checkout-total>{{ checkout_quote.amount|floatformat:2 }} {{ checkout_quote.currency }}</dd></div>
+        <div><dt class="text-sm font-bold text-primary-700">{% trans "Dog" %}</dt><dd>{{ checkout_pet.name }}</dd></div>
+        {% if checkout_quote.mode != "subscription" %}<div><dt class="text-sm font-bold text-primary-700">{% trans "Payment" %}</dt><dd>{% trans "One-time payment" %}</dd></div>{% endif %}
+        {% if checkout_quote.mode == 'pack' %}
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Includes" %}</dt><dd>{% if checkout_workflow == 'full_day_slot' %}{% blocktranslate count counter=checkout_quote.included_sessions %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}{% else %}{% blocktranslate count counter=checkout_quote.included_sessions %}{{ counter }} session{% plural %}{{ counter }} sessions{% endblocktranslate %}{% endif %}</dd></div>
+          {% if checkout_quote.validity_days %}<div><dt class="text-sm font-bold text-primary-700">{% trans "Valid for" %}</dt><dd>{% blocktranslate count days=checkout_quote.validity_days %}{{ days }} day after payment{% plural %}{{ days }} days after payment{% endblocktranslate %}</dd></div>{% endif %}
+        {% elif checkout_quote.mode == 'subscription' %}
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Weekly limit" %}</dt><dd>{% if checkout_workflow == 'full_day_slot' %}{% blocktranslate count counter=checkout_quote.sessions_per_week %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}{% else %}{% blocktranslate count counter=checkout_quote.sessions_per_week %}{{ counter }} session{% plural %}{{ counter }} sessions{% endblocktranslate %}{% endif %}</dd></div>
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Automatic renewal" %}</dt><dd>{{ checkout_quote.billing_label }}</dd></div>
+        {% endif %}
+        {% if checkout_quote.cancellation_notice_hours %}<div><dt class="text-sm font-bold text-primary-700">{% trans "Notice to cancel a session" %}</dt><dd>{% blocktranslate count hours=checkout_quote.cancellation_notice_hours %}At least {{ hours }} hour before the session{% plural %}At least {{ hours }} hours before the session{% endblocktranslate %}</dd></div>{% endif %}
+        {% if activity_reservation %}
+          <div><dt class="text-sm font-bold text-primary-700">{% trans "Activity date" %}</dt><dd>{{ activity_reservation.session.starts_at|date:'SHORT_DATE_FORMAT' }}</dd></div>
+        {% endif %}
+      </dl>
+    {% else %}
+      <p class="rounded-2xl bg-primary-50 p-5 text-primary-700">{% blocktranslate with price=offering.price_eur|floatformat:2 currency=offering.catalog_item.currency %}Current catalog price: {{ price }} {{ currency }}.{% endblocktranslate %} {% trans "Review the final amount and terms after selecting a dog." %}</p>
+      <p class="mt-2 text-sm text-primary-600" data-catalog-terms>{% include "ui/catalog_price_terms.html" with service=offering.catalog_offer only %}</p>
+      {% if activity_reservation %}<p class="mt-4 text-primary-700">{{ activity_reservation.pet.name }} · {{ activity_reservation.session.starts_at|date:'SHORT_DATE_FORMAT' }}</p>{% endif %}
+    {% endif %}
+    {% if no_pets and not activity_reservation %}
+      <div class="ui-alert ui-alert-warning mt-6">
+        <p>{% trans "Add a dog before continuing with this purchase." %}</p>
+        <a class="ui-btn ui-btn-primary mt-3" href="{% url 'pets:create' %}?return=activity&amp;offer={{ offering.pk }}{% if request.user.is_staff and request.session.assisted_customer_id %}&amp;owner={{ request.session.assisted_customer_id }}{% endif %}">{% trans "Add dog" %}</a>
+      </div>
+    {% else %}
     <form method="post" class="mt-6 space-y-5">
       {% csrf_token %}
+      {% if checkout_review %}<input type="hidden" name="checkout_review" value="{{ checkout_review }}">{% endif %}
       {% if form.pet.is_hidden %}{{ form.pet }}{% else %}{% include "ui/form_field.html" with field=form.pet only %}{% endif %}
       {% if form.schedule_preference %}
-        <fieldset class="rounded-2xl border border-primary-100 bg-primary-50/60 p-5">
-          <legend class="px-2 font-serif text-lg font-bold text-primary-950">{% trans "Scheduling preference" %}</legend>
-          <p class="mb-4 text-sm text-primary-600">{% trans "You may ask for a date, a date and time, or leave scheduling to the team. The team confirms the final appointment." %}</p>
-          <div class="grid gap-4 sm:grid-cols-2">
+        <fieldset class="activity-schedule-fields min-w-0 rounded-2xl border border-primary-200">
+          <legend class="max-w-full px-2 text-lg font-bold text-primary-950">{% trans "Scheduling preference" %}</legend>
+          <p class="mb-4 text-sm text-primary-700">{% trans "You may ask for a date, a date and time, or leave scheduling to the team. The team confirms the final appointment." %}</p>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="sm:col-span-2">{% include "ui/form_field.html" with field=form.schedule_preference only %}</div>
             {% include "ui/form_field.html" with field=form.preferred_date only %}
             {% include "ui/form_field.html" with field=form.preferred_time only %}
@@ -40,13 +72,23 @@
           </div>
         </fieldset>
       {% endif %}
-      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         {% include "ui/form_field.html" with field=form.promotion_code only %}
-        <button class="ui-btn ui-btn-secondary" type="submit" name="action" value="preview_promotion">{% trans "Apply code" %}</button>
+        {% if checkout_quote %}<button class="ui-btn ui-btn-secondary" type="submit" name="action" value="review_purchase" formnovalidate>{% trans "Update review" %}</button>{% endif %}
       </div>
-      {% if promotion_quote %}<div class="ui-alert ui-alert-success text-sm">{% if offering.mode == "subscription" %}{% blocktranslate with code=promotion_quote.promotion.code amount=promotion_quote.discount_amount_eur %}Code {{ code }} applied. You save {{ amount }} € on every billing cycle of this plan.{% endblocktranslate %}{% else %}{% blocktranslate with code=promotion_quote.promotion.code amount=promotion_quote.discount_amount_eur %}Code {{ code }} applied. You save {{ amount }} € on this pack.{% endblocktranslate %}{% endif %}</div>{% endif %}
-      {% if offering.mode == "subscription" %}<div class="ui-alert ui-alert-info text-sm">{% trans "You can stop renewal from your customer area. Access already paid for remains available until the end of the current period." %}</div>{% elif offering.mode == "pack" %}<div class="ui-alert ui-alert-info text-sm">{% trans "Pack credits expire on the date shown after payment and are not renewed automatically." %}</div>{% endif %}
-      <button class="ui-btn ui-btn-primary w-full" type="submit" name="action" value="purchase">{% trans "Continue to secure payment" %}</button>
+      {% if checkout_quote %}
+        {% include "ui/billing_identity.html" with details=billing_details correction=billing_correction only %}
+        <div class="space-y-2 text-sm text-primary-700">
+          {% if checkout_quote.mode == 'subscription' %}<p>{% trans "You can stop automatic renewal under Plans and sessions." %}</p>{% endif %}
+          <p>{% trans "You will pay securely with Easypay. Your receipt will appear under" %} <a class="font-semibold underline" href="{% url 'activities:documents' %}">{% trans "Documents" %}</a> {% trans "after payment is confirmed." %}</p>
+        </div>
+        <label class="flex items-start gap-3 text-primary-700"><input class="ui-checkbox mt-1" type="checkbox" name="terms_accepted" required><span>{% if request.user.is_staff %}{% trans "I confirm the customer accepted the" %}{% else %}{% trans "I accept the" %}{% endif %} <a class="font-semibold underline" href="{% url 'frontoffice:terms_and_conditions' %}" target="_blank" rel="noopener">{% trans "Terms & Conditions" %}</a> {% trans "and the" %} <a class="font-semibold underline" href="{% url 'frontoffice:privacy_policy' %}" target="_blank" rel="noopener">{% trans "Privacy Policy" %}</a>.</span></label>
+        {% if not billing_correction %}<button class="ui-btn ui-btn-primary w-full" type="submit" name="action" value="purchase">{% trans "Confirm and continue to Easypay" %}</button>{% endif %}
+      {% else %}
+        <button class="ui-btn ui-btn-primary w-full" type="submit" name="action" value="review_purchase">{% trans "Review purchase" %}</button>
+      {% endif %}
     </form>
+    {% endif %}
   </div>
+</div>
 {% endblock %}

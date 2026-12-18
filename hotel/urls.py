@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import booking_views, media_views
+from . import booking_views, media_views, public_views
 
 app_name = "hotel"
 
 
 urlpatterns = [
+    path("", public_views.HotelPublicView.as_view(), name="public"),
     path("book-now/", booking_views.BookingStayListView.as_view(), name="booking_stay"),
     path(
         "book-now/services/",
@@ -74,6 +75,11 @@ urlpatterns = [
         "bookings/<int:booking_id>/pdf/",
         booking_views.download_sales_document_pdf,
         name="booking_pdf",
+    ),
+    path(
+        "bookings/<int:booking_id>/credit-note/pdf/",
+        booking_views.download_booking_credit_pdf,
+        name="booking_credit_pdf",
     ),
     path("webhooks/easypay/", booking_views.EasypayWebhookView.as_view(), name="easypay_webhook"),
     # Stay media

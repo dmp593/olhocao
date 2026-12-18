@@ -1,137 +1,90 @@
-{% extends 'layouts/public.html' %}
+{% extends "layouts/service_discovery.html" %}
+{% load i18n static %}
 
-{% load i18n %}
-{% load static %}
+{% block title %}{% trans "Contact" %} · Olhó Cão{% endblock %}
 
-{% block title %}{% trans "Contact" %} · OlhóCão{% endblock %}
+{% block page_content %}
+<section id="contact-us"{% if not is_customer %} class="ui-page relative overflow-hidden"{% endif %}>
+  {% if not is_customer %}
+    <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-paws bg-repeat bg-[length:64px_64px] opacity-10"></div>
+  {% endif %}
 
-{% block public_content %}
-<section id="contact-us" class="relative py-16 bg-gradient-to-b from-primary-50 to-white overflow-hidden">
-    <!-- Background elements -->
-    <div class="absolute inset-0 opacity-10 pointer-events-none bg-paws bg-repeat bg-[length:64px_64px]">
-        <div class="absolute top-20 left-20">
-            {% include "icons/bone.html" with class="w-16 text-primary-300" %}
-        </div>
-        <div class="absolute bottom-20 right-20">
-            {% include "icons/bone.html" with class="w-16 text-primary-300" %}
-        </div>
-    </div>
+  <div{% if not is_customer %} class="ui-container relative z-10"{% endif %}>
+    {% if is_customer %}
+      {% include "ui/page_header.html" with title=site_settings.contact_title subtitle=site_settings.contact_subtitle only %}
+    {% else %}
+      {% include "ui/public_page_header.html" with eyebrow=site_settings.contact_eyebrow title=site_settings.contact_title subtitle=site_settings.contact_subtitle icon="icons/pet_hotel.html" only %}
+    {% endif %}
 
-    <div class="ui-container relative z-10">
-        {% include "ui/public_page_header.html" with eyebrow=site_settings.contact_eyebrow title=site_settings.contact_title subtitle=site_settings.contact_subtitle icon="icons/pet_hotel.html" only %}
-
-        <div class="grid lg:grid-cols-2 gap-12 items-start max-w-6xl mx-auto">
-            <!-- Contact Form Section -->
-            <div class="ui-card">
-                <div class="mb-5">
-                    <h2 class="text-2xl font-bold text-primary-950 flex items-center">
-                        {% include "icons/envelope.html" with class="w-6 h-6 mr-2 text-accent-700" %}
-                        {% trans "Send us a message" %}
-                    </h2>
-                </div>
-                <div>
-                    <form method="post" novalidate class="space-y-6">
-                        {% csrf_token %}
-
-                        {% include "ui/form_field.html" with field=form.subject only %}
-                        <div class="ui-alert ui-alert-info">
-                            {{ site_settings.contact_visit_notice }}
-                        </div>
-
-                        {% include "ui/form_field.html" with field=form.name only %}
-
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            {% include "ui/form_field.html" with field=form.phone only %}
-                            {% include "ui/form_field.html" with field=form.email only %}
-                        </div>
-
-                        {% include "ui/form_field.html" with field=form.message only %}
-
-                        <button type="submit" class="ui-btn ui-btn-primary w-full">
-                            {% include "icons/paper_airplane.html" with class="size-5" %}
-                            {% trans "Send Message" %}
-                        </button>
-                    </form>
-                </div>
+    <div class="grid items-start gap-6 lg:grid-cols-2 lg:gap-8{% if not is_customer %} mx-auto max-w-6xl{% endif %}">
+      <div class="min-w-0 space-y-4">
+        <section class="ui-card" aria-labelledby="contact-location-title">
+          <div class="flex flex-wrap items-start gap-4">
+            <span class="mt-1 text-accent-700" aria-hidden="true">{% include "icons/map_pin.html" with class="size-6" %}</span>
+            <div class="min-w-0 flex-1 basis-48">
+              <h2 id="contact-location-title" class="text-xl font-bold text-primary-950">{% trans "Location" %}</h2>
+              <address class="mt-2 not-italic leading-relaxed text-primary-700">{{ site_settings.address_line_1 }}<br>{{ site_settings.address_line_2 }}</address>
+              <div class="mt-4 flex flex-wrap gap-3">
+                <a class="ui-btn ui-btn-primary max-w-full whitespace-normal text-center" href="{{ site_settings.directions_url }}" target="_blank" rel="noopener noreferrer">{% trans "Get Directions" %} <span aria-hidden="true">↗</span></a>
+                {% if site_settings.maps_embed_url %}<button type="button" class="ui-btn ui-btn-secondary max-w-full whitespace-normal text-center" data-map-toggle aria-expanded="false" aria-controls="contact-map" hidden>{% trans "Show map" %}</button>{% endif %}
+              </div>
             </div>
-            
-            <!-- Right Column (Map and Info) -->
-            <div class="min-w-0 space-y-8">
-                <!-- Map Section -->
-                <div class="relative h-96 rounded-2xl shadow-xl overflow-hidden group">
-                    <iframe class="w-full h-full" 
-                            src="{{ site_settings.maps_embed_url }}"
-                            title="{% trans 'Map showing the Olhó Cão location' %}"
-                            allowfullscreen="" 
-                            loading="lazy" 
-                            referrerpolicy="no-referrer-when-downgrade">
-                    </iframe>
-                    {% comment %}
-                    <div class="absolute inset-0 bg-gradient-to-t from-primary-900/50 to-transparent flex items-end p-6 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                        <div class="text-white">
-                            <h2 class="text-2xl font-bold">{% trans "Our Location" %}</h2>
-                            <p>Rua Quinta dos Frades, 904, 2400-821 Leiria</p>
-                        </div>
-                    </div>
-                    {% endcomment %}
-                </div>
-                
-                <!-- Info Cards -->
-                <div class="grid md:grid-cols-1 gap-6">
-                    <!-- Hours Card -->
-                    <div class="ui-card">
-                        <div class="flex items-start">
-                            <span class="mr-4 mt-1 text-accent-500">{% include "icons/clock.html" with class="w-6 h-6" %}</span>
-                            <div>
-                                <h2 class="text-xl font-bold text-primary-800 mb-3">{% trans "Opening Hours" %}</h2>
-                                <ul class="space-y-2 text-primary-600">
-                                    <li class="flex flex-wrap items-baseline gap-y-1">
-                                        <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <span class="mr-1">{% trans "Monday to Friday" %}:</span>
-                                        <span class="font-semibold text-primary-800">{{ site_settings.weekday_hours }}</span>
-                                    </li>
-                                    <li class="flex flex-wrap items-baseline gap-y-1">
-                                        <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <span class="mr-1">{% trans "Saturday, Sunday and Holidays" %}:</span>
-                                        <span class="font-semibold text-primary-800">{{ site_settings.weekend_hours }}</span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <!-- Contact Card -->
-                    <div class="ui-card">
-                        <div class="flex items-start">
-                            <span class="mr-4 mt-1 text-accent-500">{% include "icons/phone.html" with class="w-6 h-6" %}</span>
-                            <div>
-                                <h2 class="text-xl font-bold text-primary-800 mb-3">{% trans "Contact Us" %}</h2>
-                                <ul class="space-y-2 text-primary-600">
-                                    <li class="flex flex-wrap items-baseline gap-y-1">
-                                        <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <a href="tel:{{ site_settings.primary_phone_uri }}" class="ui-link break-all">{{ site_settings.primary_phone }}</a>
-                                    </li>
-                                    {% if site_settings.secondary_phone %}
-                                        <li class="flex items-center">
-                                            <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                            <a href="tel:{{ site_settings.secondary_phone_uri }}" class="ui-link break-all">{{ site_settings.secondary_phone }}</a>
-                                        </li>
-                                    {% endif %}
-                                    <li class="flex items-center pt-2">
-                                        <span class="inline-block w-2 h-2 rounded-full bg-accent-500 mr-2"></span>
-                                        <a href="mailto:{{ site_settings.public_email }}" class="ui-link break-all">{{ site_settings.public_email }}</a>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- CTA -->
-                {% trans "Get Directions" as cta_text %}
-                {% include "components/cta.html" with cta_url=site_settings.directions_url cta_text=cta_text cta_pre_icon="icons/map_pin.html" cta_target="_blank" %}
-            </div>
-        </div>
+          </div>
+          {% if site_settings.maps_embed_url %}
+            <div id="contact-map" class="mt-5 overflow-hidden rounded-xl" data-contact-map data-map-url="{{ site_settings.maps_embed_url }}" data-map-title="{% trans 'Map showing the Olhó Cão location' %}" data-show-label="{% trans 'Show map' %}" data-hide-label="{% trans 'Hide map' %}" hidden></div>
+          {% endif %}
+        </section>
+
+        <section class="ui-card" aria-labelledby="contact-methods-title">
+          <h2 id="contact-methods-title" class="flex flex-wrap items-center gap-2 text-xl font-bold text-primary-950">
+            <span class="text-accent-700" aria-hidden="true">{% include "icons/phone.html" with class="size-5" %}</span>
+            {% trans "Contact Us" %}
+          </h2>
+          <ul class="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+            <li><a href="tel:{{ site_settings.primary_phone_uri }}" class="ui-link break-all">{{ site_settings.primary_phone }}</a></li>
+            {% if site_settings.secondary_phone %}<li><a href="tel:{{ site_settings.secondary_phone_uri }}" class="ui-link break-all">{{ site_settings.secondary_phone }}</a></li>{% endif %}
+            <li><a href="mailto:{{ site_settings.public_email }}" class="ui-link break-all">{{ site_settings.public_email }}</a></li>
+          </ul>
+          <a class="ui-btn ui-btn-secondary mt-4" href="#contact-message">{% trans "Send us a message" %}</a>
+        </section>
+
+        <section class="ui-card" aria-labelledby="contact-hours-title">
+          <h2 id="contact-hours-title" class="flex flex-wrap items-center gap-2 text-xl font-bold text-primary-950">
+            <span class="text-accent-700" aria-hidden="true">{% include "icons/clock.html" with class="size-5" %}</span>
+            {% trans "Opening Hours" %}
+          </h2>
+          <dl class="mt-3 space-y-2 text-primary-700">
+            <div><dt>{% trans "Monday to Friday" %}</dt><dd class="font-semibold text-primary-950">{{ site_settings.weekday_hours }}</dd></div>
+            <div><dt>{% trans "Saturday, Sunday and Holidays" %}</dt><dd class="font-semibold text-primary-950">{{ site_settings.weekend_hours }}</dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <section class="ui-card" aria-labelledby="contact-message">
+        <h2 id="contact-message" tabindex="-1" class="flex scroll-mt-24 flex-wrap items-center gap-2 text-2xl font-bold text-primary-950">
+          <span class="text-accent-700" aria-hidden="true">{% include "icons/envelope.html" with class="size-6" %}</span>
+          {% trans "Send us a message" %}
+        </h2>
+        {% include "ui/error_summary.html" with form=form only %}
+        <form method="post" novalidate class="mt-4 space-y-4">
+          {% csrf_token %}
+          <p class="ui-alert ui-alert-info">{{ site_settings.contact_visit_notice }}</p>
+          {% include "ui/form_field.html" with field=form.subject only %}
+          {% include "ui/form_field.html" with field=form.name only %}
+          <div class="grid gap-4 md:grid-cols-2">
+            {% include "ui/form_field.html" with field=form.phone only %}
+            {% include "ui/form_field.html" with field=form.email only %}
+          </div>
+          {% include "ui/form_field.html" with field=form.message only %}
+          <button type="submit" class="ui-btn ui-btn-primary w-full">
+            {% include "icons/paper_airplane.html" with class="size-5" %}
+            {% trans "Send Message" %}
+          </button>
+        </form>
+      </section>
     </div>
+  </div>
 </section>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/frontoffice/contact_map.js' %}" defer></script>{% endblock %}

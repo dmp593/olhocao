@@ -10,9 +10,11 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
-from hotel.models import CatalogBookingKind, CatalogItem
+from catalog.online_prices import activity_add_on_price_error
+from hotel.models import CatalogBookingKind, CatalogItem, CatalogItemOrigin
 from olhocao.models import unique_when
 
+EXTRA_CATALOG_SLUG = "extras-de-reserva"
 CATALOG_IMAGE_EXTENSIONS = ("gif", "jpeg", "jpg", "png", "webp")
 
 
@@ -23,6 +25,14 @@ class CatalogWorkflow(models.TextChoices):
     FULL_DAY_SLOT = "full_day_slot", _("Full-day capacity calendar")
     TIMED_SLOT = "timed_slot", _("Timed capacity calendar")
     FLEXIBLE = "flexible", _("Flexible fulfilment")
+
+
+CATALOG_WORKFLOW_IMAGES = {
+    CatalogWorkflow.DATE_RANGE: "hotel-stay.webp",
+    CatalogWorkflow.FULL_DAY_SLOT: "park-play.webp",
+    CatalogWorkflow.TIMED_SLOT: "training.webp",
+    CatalogWorkflow.FLEXIBLE: "grooming.webp",
+}
 
 
 def catalog_taxonomy_image_upload_to(instance, filename):
@@ -133,6 +143,14 @@ class CatalogType(CatalogImageMixin, models.Model):
     def image_url(self):
         return self.image.url if self.image else ""
 
+    @property
+    def workflow_image_url(self):
+        if self.workflow == CatalogWorkflow.FLEXIBLE and not (
+            set(self.slug.lower().split("-")) & {"banho", "banhos", "grooming"}
+        ):
+            return ""
+        return static("images/services/" + CATALOG_WORKFLOW_IMAGES[self.workflow])
+
     def __str__(self):
         return self.name
 
@@ -218,6 +236,22 @@ class CatalogLevel(CatalogImageMixin, models.Model):
         return f"{self.catalog_type.name} · {self.name}"
 
 
+class CatalogOfferQuerySet(models.QuerySet):
+    def available(self):
+        return self.filter(
+            models.Q(level__isnull=True) | models.Q(level__is_active=True),
+            models.Q(catalog_item__origin=CatalogItemOrigin.WEBSITE)
+            | (
+                models.Q(catalog_item__remote_deleted_at__isnull=True)
+                & models.Q(catalog_item__toconline_id__isnull=False)
+                & ~models.Q(catalog_item__toconline_id="")
+            ),
+            is_active=True,
+            catalog_type__is_active=True,
+            catalog_item__is_active=True,
+        )
+
+
 class CatalogOffer(CatalogImageMixin, models.Model):
     """A sellable price or plan backed by one current TOConline projection."""
 
@@ -240,6 +274,7 @@ class CatalogOffer(CatalogImageMixin, models.Model):
         on_delete=models.PROTECT,
         related_name="catalog_offer",
     )
+    creation_token = models.UUIDField(unique=True, null=True, blank=True, editable=False)
     is_standalone = models.BooleanField(
         default=True,
         help_text=_("Allow this price or plan to be purchased outside another service."),
@@ -256,6 +291,8 @@ class CatalogOffer(CatalogImageMixin, models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = CatalogOfferQuerySet.as_manager()
 
     class Meta:
         ordering = ("catalog_type__order", "level__order", "order", "catalog_item__name")
@@ -295,7 +332,7 @@ class CatalogOffer(CatalogImageMixin, models.Model):
             return self.level.image_url
         if self.catalog_type.image_url:
             return self.catalog_type.image_url
-        return static(self.catalog_item.fallback_image_static_path)
+        return self.catalog_type.workflow_image_url
 
     @property
     def image_source_label(self):
@@ -309,7 +346,12 @@ class CatalogOffer(CatalogImageMixin, models.Model):
 
     @property
     def is_available(self):
-        return self.is_active and self.catalog_type.is_active and self.catalog_item.is_available
+        return (
+            self.is_active
+            and self.catalog_type.is_active
+            and (self.level_id is None or self.level.is_active)
+            and self.catalog_item.is_available
+        )
 
     def __str__(self):
         return self.name
@@ -384,6 +426,21 @@ class AddOnAvailability(models.Model):
                 or offering.mode != OfferingMode.ONE_OFF
             ):
                 errors["add_on"] = _("Choose a flexible service sold as a one-off purchase.")
+            if (
+                "add_on" not in errors
+                and self.is_active
+                and self.target_type_id
+                and self.target_type.is_scheduled
+                and (price_error := activity_add_on_price_error(self.add_on.catalog_item))
+                and not AddOnAvailability.objects.filter(
+                    pk=self.pk,
+                    add_on_id=self.add_on_id,
+                    target_type_id=self.target_type_id,
+                    target_level_id=self.target_level_id,
+                    is_active=True,
+                ).exists()
+            ):
+                errors["add_on"] = price_error
         if errors:
             raise ValidationError(errors)
 

@@ -1,0 +1,125 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{{ session.title }} | Olhó Cão{% endblock %}
+
+{% block management_messages %}{% include "components/messages.html" with messages=roster_page_messages message_spacing="mb-5" %}{% endblock %}
+
+{% block backoffice_content %}
+  {% include "ui/breadcrumb.html" with url=return_url label=_("Back") only %}
+  <header class="management-page-heading mt-5">
+    <div>
+      <h1 class="ui-title">{{ session.title }}</h1>
+      <p class="ui-subtitle">{{ session.catalog_type.name }} · <time datetime="{{ session.starts_at|date:'Y-m-d' }}">{{ session.starts_at|date:"l, d F Y" }}</time></p>
+    </div>
+    <a class="ui-btn ui-btn-secondary" href="{{ edit_url }}">
+      {% if session.is_cancelled %}{% trans "Session history" %}{% else %}{% trans "Edit session" %}{% endif %}
+    </a>
+  </header>
+
+  <dl class="ui-card mb-7 grid min-w-0 gap-4 sm:grid-cols-3">
+    <div>
+      <dt class="text-sm text-primary-600">{% trans "Time" %}</dt>
+      <dd class="font-bold text-primary-950">{% include "activities/includes/session_time.html" with session=session only %}</dd>
+    </div>
+    <div>
+      <dt class="text-sm text-primary-600">{% trans "Team" %}</dt>
+      <dd class="font-bold text-primary-950">
+        {% for trainer in session.trainers.all %}{{ trainer.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% trans "No trainer assigned" %}{% endfor %}
+      </dd>
+    </div>
+    <div>
+      <dt class="text-sm text-primary-600">{% trans "Capacity" %}</dt>
+      <dd class="font-bold text-primary-950">
+        {% if session.is_cancelled %}<span class="ui-badge ui-badge-danger">{% trans "Cancelled" %}</span>
+        {% elif can_accept_reservations %}
+          {% blocktranslate with booked=session.reserved_places capacity=session.capacity %}{{ booked }} of {{ capacity }} places reserved{% endblocktranslate %}
+          <span class="block text-sm font-bold text-primary-600">{% blocktranslate count count=session.available_places %}{{ count }} place available{% plural %}{{ count }} places available{% endblocktranslate %}</span>
+        {% else %}
+          {{ session.capacity }}
+        {% endif %}
+      </dd>
+    </div>
+    {% if session.notes %}
+      <div class="sm:col-span-3">
+        <dt class="text-sm text-primary-600">{% trans "Internal notes" %}</dt>
+        <dd class="break-words text-primary-950">{{ session.notes|linebreaksbr }}</dd>
+      </div>
+    {% endif %}
+  </dl>
+
+  <section class="management-activity-roster" id="participants" tabindex="-1" aria-labelledby="participants-title">
+    {% include "components/messages.html" with messages=roster_messages inline_messages=True message_spacing="mb-3 text-sm" %}
+    <h2 class="font-serif text-2xl font-bold text-primary-950" id="participants-title">{% trans "Participants" %} <span class="text-primary-600">({{ participants|length }})</span></h2>
+    {% if attendance_counts %}
+      <p class="mt-1 text-sm font-semibold text-primary-600">
+        {% blocktranslate count count=attendance_counts.attended %}{{ count }} dog present{% plural %}{{ count }} dogs present{% endblocktranslate %}
+        · {% blocktranslate count count=attendance_counts.no_show %}{{ count }} absence{% plural %}{{ count }} absences{% endblocktranslate %}
+        · {% blocktranslate count count=attendance_counts.booked %}{{ count }} dog to mark{% plural %}{{ count }} dogs to mark{% endblocktranslate %}
+      </p>
+    {% endif %}
+    {% if participants %}
+      <ul class="ui-card mt-4 divide-y divide-primary-100" role="list">
+        {% for reservation in participants %}
+          {% with owner=reservation.pet.owner purchaser=reservation.entitlement.customer %}
+            <li class="management-participant-row py-4 first:pt-0 last:pb-0" id="{{ reservation.anchor }}" tabindex="-1">
+              {% if reservation.roster_messages %}
+                <div class="management-participant-notice">
+                  {% include "components/messages.html" with messages=reservation.roster_messages inline_messages=True message_spacing="text-sm" %}
+                </div>
+              {% endif %}
+              <div class="min-w-0">
+                <a class="min-w-0 rounded-md hover:underline" href="{% url 'pets:detail' reservation.pet_id %}?next={{ reservation.attendance_return_url|urlencode:'' }}">{% include "ui/pet_identity.html" with pet=reservation.pet only %}</a>
+                <p class="mt-2 text-sm [overflow-wrap:anywhere]"><span class="text-primary-600">{% trans "Owner" %}</span>
+                  {% if reservation.owner_profile_url %}<a class="ui-link font-bold" href="{{ reservation.owner_profile_url }}?next={{ reservation.attendance_return_url|urlencode:'' }}">{{ owner.user.get_full_name|default:owner.user.username }}</a>
+                  {% else %}<strong>{{ owner.user.get_full_name|default:owner.user.username }}</strong>{% endif %}
+                </p>
+                {% if owner.billing_phone or owner.user.email %}
+                  <ul class="management-participant-contacts mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm [overflow-wrap:anywhere]" role="list">
+                    {% if owner.billing_phone %}<li><a class="ui-link inline-flex min-h-11 items-center" href="tel:{{ owner.billing_phone|urlencode:'+' }}">{{ owner.billing_phone }}</a></li>{% endif %}
+                    {% if owner.user.email %}<li><a class="ui-link inline-flex min-h-11 items-center" href="mailto:{{ owner.user.email|urlencode:'@' }}">{{ owner.user.email }}</a></li>{% endif %}
+                  </ul>
+                {% endif %}
+                {% if owner.pk != purchaser.pk %}
+                  <p class="mt-1 text-sm text-primary-600">{% blocktranslate with name=purchaser.user.get_full_name|default:purchaser.user.username %}Reserved by {{ name }}{% endblocktranslate %}</p>
+                {% endif %}
+              </div>
+
+              {% if reservation.pet.is_medicated or reservation.pet.is_allergic or reservation.pet.has_notes %}
+                <dl class="management-participant-care min-w-0 rounded-xl border border-primary-100 bg-primary-50 p-3 text-sm [overflow-wrap:anywhere]">
+                  {% if reservation.pet.is_medicated %}<div><dt><span class="ui-badge ui-badge-danger">{% trans "Medication" %}</span></dt><dd class="mt-1">{{ reservation.pet.medication|linebreaksbr }}</dd></div>{% endif %}
+                  {% if reservation.pet.is_allergic %}<div class="mt-2 first:mt-0"><dt><span class="ui-badge ui-badge-warning">{% trans "Allergies" %}</span></dt><dd class="mt-1">{{ reservation.pet.allergies|linebreaksbr }}</dd></div>{% endif %}
+                  {% if reservation.pet.has_notes %}<div class="mt-2 first:mt-0"><dt class="font-bold">{% trans "Notes" %}</dt><dd>{{ reservation.pet.notes|linebreaksbr }}</dd></div>{% endif %}
+                </dl>
+              {% endif %}
+              <div class="management-participant-actions grid min-w-0 gap-2">
+                <div>{% include "backoffice/partials/activity_reservation_status.html" with reservation=reservation only %}</div>
+                {% if reservation.access_warning %}<p class="ui-alert ui-alert-warning text-sm">{{ reservation.access_warning }}</p>{% endif %}
+                {% include "backoffice/partials/activity_reservation_actions.html" with reservation=reservation return_url=session_url attendance_return_url=reservation.attendance_return_url cancellation_return_url=cancellation_return_url %}
+              </div>
+            </li>
+          {% endwith %}
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="ui-card mt-4 text-primary-600">{% trans "No participants are enrolled in this session." %}</p>
+    {% endif %}
+  </section>
+
+  {% if cancellations %}
+    <details class="ui-card mt-5">
+      <summary class="w-fit cursor-pointer py-2 font-bold text-primary-950">{% trans "Cancelled reservations" %} ({{ cancellations|length }})</summary>
+      <ul class="divide-y divide-primary-100" role="list">
+        {% for reservation in cancellations %}
+          <li class="py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="min-w-0 break-words"><strong>{{ reservation.pet.name }}</strong> · {{ reservation.entitlement.customer.user.get_full_name|default:reservation.entitlement.customer.user.username }}</p>
+              {% include "backoffice/partials/activity_reservation_status.html" with reservation=reservation only %}
+            </div>
+            {% if reservation.cancellation_reason %}<p class="mt-1 break-words text-sm text-primary-600">{{ reservation.cancellation_reason|linebreaksbr }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+{% endblock %}

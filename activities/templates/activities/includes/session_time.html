@@ -1,0 +1,8 @@
+{% load i18n %}
+{% with start_day=session.starts_at|date:"Y-m-d" end_day=session.ends_at|date:"Y-m-d" %}
+  {% if start_day == end_day %}
+    {% blocktranslate with start=session.starts_at|time:"H:i" end=session.ends_at|time:"H:i" %}{{ start }} to {{ end }}{% endblocktranslate %}
+  {% else %}
+    {% blocktranslate with start=session.starts_at|time:"H:i" end=session.ends_at|time:"H:i" day=session.ends_at|date:"j b" %}{{ start }} to {{ end }} on {{ day }}{% endblocktranslate %}
+  {% endif %}
+{% endwith %}

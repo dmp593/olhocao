@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import UTC, date, datetime
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from backoffice.models import (
     LegalDocument,
@@ -9,6 +11,7 @@ from backoffice.models import (
     LegalDocumentSectionLineItem,
 )
 from catalog.models import CatalogType, CatalogWorkflow
+from hotel.services.checkout_review import legal_documents_revision
 from hotel.tests.factories import create_catalog_item, create_catalog_offer
 
 from .models import ContactSubject, HomeSlide, HomeSlideKind, ServiceHighlight, SiteSettings
@@ -79,6 +82,46 @@ class PublicPageConsistencyTests(TestCase):
         self.assertContains(response, "Service terms")
         self.assertContains(response, "Booking rules")
         self.assertContains(response, "Bookings require confirmation.")
+
+    def test_legal_pages_and_checkout_change_at_midnight_in_lisbon(self):
+        terms_type = LegalDocument.DocumentType.TERMS
+        privacy_type = LegalDocument.DocumentType.PRIVACY
+        old_terms = LegalDocument.objects.create(
+            doc_type=terms_type, effective_date=date(2027, 5, 1)
+        )
+        old_privacy = LegalDocument.objects.create(
+            doc_type=privacy_type, effective_date=date(2027, 5, 1)
+        )
+        new_terms = LegalDocument.objects.create(
+            doc_type=terms_type, effective_date=date(2027, 5, 3)
+        )
+        new_privacy = LegalDocument.objects.create(
+            doc_type=privacy_type, effective_date=date(2027, 5, 4)
+        )
+        # A deleted version stays excluded when its local date takes effect.
+        LegalDocument.objects.create(
+            doc_type=privacy_type,
+            effective_date=date(2027, 5, 4),
+            deleted_at=datetime(2027, 5, 2, tzinfo=UTC),
+        )
+        terms_url = reverse("frontoffice:terms_and_conditions")
+        privacy_url = reverse("frontoffice:privacy_policy")
+        revisions = []
+        for utc_time, active_terms, active_privacy in (
+            (datetime(2027, 5, 2, 22, 45, tzinfo=UTC), old_terms, old_privacy),
+            (datetime(2027, 5, 2, 23, 10, tzinfo=UTC), new_terms, old_privacy),
+            (datetime(2027, 5, 3, 23, 10, tzinfo=UTC), new_terms, new_privacy),
+        ):
+            with (
+                self.subTest(utc_time=utc_time),
+                timezone.override("America/New_York"),
+                patch("django.utils.timezone.now", return_value=utc_time),
+            ):
+                self.assertEqual(self.client.get(terms_url).context["object"], active_terms)
+                self.assertEqual(self.client.get(privacy_url).context["object"], active_privacy)
+                revisions.append(legal_documents_revision())
+
+        self.assertEqual(len(set(revisions)), 3)
 
     def test_public_pages_do_not_use_permanent_animation_loops(self):
         for route_name in (

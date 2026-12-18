@@ -1,0 +1,4 @@
+{% load i18n %}
+<a class="ui-link inline-flex min-h-11 items-center text-sm" href="{% url 'hotel:booking_detail' stay.booking_id %}#stay-{{ stay.pk }}-media">
+  {% blocktranslate with dog=stay.pet.name %}Photos for {{ dog }}{% endblocktranslate %}
+</a>

@@ -1,4 +1,7 @@
-from datetime import timedelta
+import json
+from datetime import UTC, datetime, time, timedelta
+from hashlib import sha256
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -24,12 +27,14 @@ from hotel.models import (
     Booking,
     ServiceSchedulePreference,
 )
+from hotel.services.payments import PaymentGatewayError
 
 ACTIVE_FULFILMENT_STATUSES = (
     ServiceFulfilmentStatus.REQUESTED,
     ServiceFulfilmentStatus.SCHEDULED,
     ServiceFulfilmentStatus.COMPLETED,
 )
+LISBON = ZoneInfo("Europe/Lisbon")
 
 
 class ServiceFulfilmentError(ValidationError):
@@ -56,11 +61,15 @@ def create_awaiting_payment_fulfilment(
         or entitlement.offering.catalog_offer.catalog_type.workflow != CatalogWorkflow.FLEXIBLE
     ):
         return None
-    preference = _validated_preference(
-        schedule_preference=schedule_preference,
-        preferred_date=preferred_date,
-        preferred_time=preferred_time,
-    )
+    try:
+        preference = _validated_preference(
+            schedule_preference=schedule_preference,
+            preferred_date=preferred_date,
+            preferred_time=preferred_time,
+            now=timezone.now(),
+        )
+    except ServiceFulfilmentError as exc:
+        raise PaymentGatewayError(exc.messages[0]) from exc
     fulfilment, created = ServiceFulfilment.objects.get_or_create(
         entitlement=entitlement,
         source_unit_number=1,
@@ -103,6 +112,7 @@ def activate_paid_entitlement_fulfilments(entitlement):
         return ()
     if (
         locked.status != EntitlementStatus.ACTIVE
+        or locked.access_blocked_at
         or not locked.paid_at
         or not locked.provider_capture_id
     ):
@@ -241,6 +251,7 @@ def request_entitlement_fulfilment(
     preferred_time=None,
     customer_notes="",
     actor=None,
+    request_token=None,
 ):
     """Use one pack credit or one weekly allowance for a flexible service."""
 
@@ -249,25 +260,56 @@ def request_entitlement_fulfilment(
         .select_related("offering__catalog_offer__catalog_type", "pet")
         .get(pk=entitlement.pk)
     )
+    customer_notes = str(customer_notes).strip()
+    fingerprint = ""
+    if request_token is not None:
+        fingerprint = sha256(
+            json.dumps(
+                [
+                    str(entitlement.customer_id),
+                    schedule_preference,
+                    preferred_date.isoformat() if preferred_date else None,
+                    preferred_time.isoformat() if preferred_time else None,
+                    customer_notes,
+                ]
+            ).encode()
+        ).hexdigest()
+        # The entitlement lock serializes submissions. Scheduling or cancellation may
+        # update the fulfilment itself without changing the original request identity.
+        existing = ServiceFulfilment.objects.filter(request_token=request_token).first()
+        if locked.customer_id != entitlement.customer_id or (
+            existing
+            and (
+                existing.entitlement_id != locked.pk
+                or existing.created_by_id != (actor.pk if actor else None)
+                or existing.request_fingerprint != fingerprint
+            )
+        ):
+            raise ServiceFulfilmentError(
+                _("The service request has changed. Open a new form to submit it."),
+                code="request_token",
+            )
+        if existing:
+            return existing
     if locked.offering.catalog_offer.catalog_type.workflow != CatalogWorkflow.FLEXIBLE:
         raise ServiceFulfilmentError(_("This service is booked through the activity calendar."))
     if not locked.has_access:
         raise ServiceFulfilmentError(_("This service is not active or has no remaining use."))
 
+    now = timezone.now()
     preference = _validated_preference(
         schedule_preference=schedule_preference,
         preferred_date=preferred_date,
         preferred_time=preferred_time,
+        now=now,
+        period_start=locked.current_period_start,
+        period_end=locked.current_period_end,
     )
-    service_date = preference["preferred_date"] or timezone.localdate()
+    service_date = preferred_date or timezone.localdate(now, LISBON)
     usage_week_start = None
     if locked.offering_mode_snapshot == OfferingMode.SUBSCRIPTION:
         usage_week_start = service_date - timedelta(days=service_date.weekday())
-        _validate_subscription_allowance(
-            locked,
-            week_start=usage_week_start,
-            service_date=service_date,
-        )
+        _validate_subscription_allowance(locked, week_start=usage_week_start)
 
     fulfilment = ServiceFulfilment(
         entitlement=locked,
@@ -277,8 +319,10 @@ def request_entitlement_fulfilment(
         preferred_time=preference["preferred_time"],
         usage_week_start=usage_week_start,
         consumes_entitlement_use=True,
-        customer_notes=str(customer_notes).strip(),
+        customer_notes=customer_notes,
         created_by=actor,
+        request_token=request_token,
+        request_fingerprint=fingerprint,
     )
     fulfilment.full_clean()
     fulfilment.save()
@@ -485,11 +529,11 @@ def _locked_fulfilment(fulfilment):
     )
 
 
-def _validated_preference(*, schedule_preference, preferred_date, preferred_time):
+def _validated_preference(
+    *, schedule_preference, preferred_date, preferred_time, now, period_start=None, period_end=None
+):
     if schedule_preference not in ServiceSchedulePreference.values:
         raise ServiceFulfilmentError(_("The scheduling preference is invalid."))
-    if preferred_date and preferred_date < timezone.localdate():
-        raise ServiceFulfilmentError(_("The preferred date cannot be in the past."))
     if schedule_preference == ServiceSchedulePreference.UNSCHEDULED:
         if preferred_date or preferred_time:
             raise ServiceFulfilmentError(_("Remove the date and time for an unscheduled request."))
@@ -499,6 +543,31 @@ def _validated_preference(*, schedule_preference, preferred_date, preferred_time
     elif schedule_preference == ServiceSchedulePreference.DATE_TIME:
         if not preferred_date or not preferred_time:
             raise ServiceFulfilmentError(_("Choose both a preferred date and time."))
+
+    desired_at = now
+    if preferred_date:
+        if preferred_date < timezone.localdate(now, LISBON):
+            raise ServiceFulfilmentError(_("The preferred date cannot be in the past."))
+        local_preference = datetime.combine(preferred_date, preferred_time or time.min, LISBON)
+        if preferred_time and (
+            local_preference.utcoffset() != local_preference.replace(fold=1).utcoffset()
+        ):
+            raise ServiceFulfilmentError(
+                _("Choose a time outside the Lisbon clock change, or choose only a date.")
+            )
+        desired_at = local_preference.astimezone(UTC)
+        if preferred_time:
+            if desired_at < now:
+                raise ServiceFulfilmentError(_("The preferred time cannot be in the past."))
+        else:
+            # A date-only preference may use any remaining time on that day.
+            desired_at = max(desired_at, now, period_start or now)
+            if timezone.localdate(desired_at, LISBON) != preferred_date:
+                raise ServiceFulfilmentError(
+                    _("Choose a date and time within your service access.")
+                )
+    if (period_start and desired_at < period_start) or (period_end and desired_at >= period_end):
+        raise ServiceFulfilmentError(_("Choose a date and time within your service access."))
     return {
         "preferred_date": preferred_date,
         "preferred_time": preferred_time,
@@ -521,17 +590,7 @@ def _consume_pack_credit(entitlement, fulfilment, *, actor):
     )
 
 
-def _validate_subscription_allowance(entitlement, *, week_start, service_date):
-    if (
-        entitlement.current_period_start
-        and service_date < timezone.localtime(entitlement.current_period_start).date()
-    ):
-        raise ServiceFulfilmentError(_("The chosen week is outside the paid subscription period."))
-    if (
-        entitlement.current_period_end
-        and service_date >= timezone.localtime(entitlement.current_period_end).date()
-    ):
-        raise ServiceFulfilmentError(_("The chosen week is outside the paid subscription period."))
+def _validate_subscription_allowance(entitlement, *, week_start):
     used = ServiceFulfilment.objects.filter(
         entitlement=entitlement,
         usage_week_start=week_start,

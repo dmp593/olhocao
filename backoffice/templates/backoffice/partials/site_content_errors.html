@@ -1,0 +1,6 @@
+{% load i18n %}
+{% if form.errors %}
+  <div class="management-site-errors">
+    {% include "ui/form_errors.html" with form=form title=_("Review the highlighted fields before saving.") only %}
+  </div>
+{% endif %}

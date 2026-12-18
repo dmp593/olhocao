@@ -1,44 +1,74 @@
 {% extends "layouts/backoffice.html" %}
-{% load i18n %}
+{% load i18n static %}
 
-{% block title %}{% trans "Promotions and discounts" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Discounts" %} | Olhó Cão{% endblock %}
+{% block styles %}<link href="{% static 'css/discounts.css' %}" rel="stylesheet">{% endblock %}
 
 {% block backoffice_content %}
   {% url "discounts:promotion_create" as create_url %}
-  {% include "ui/page_header.html" with kicker=_("Commercial management") title=_("Promotions and discounts") subtitle=_("Create reusable rules without depending on product names. Every use and change remains auditable.") action_url=create_url action_label=_("Create promotion") only %}
+  {% include "ui/page_header.html" with title=_("Discounts") subtitle=_("Manage promotion codes, eligibility and usage limits.") action_url=create_url action_label=_("New discount") only %}
 
-  <section class="ui-card mb-6" aria-labelledby="promotion-filters-title">
-    <div class="mb-4 flex items-center justify-between gap-3">
-      <h2 id="promotion-filters-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Find promotions" %}</h2>
-      <a href="{% url 'discounts:promotion_list' %}" class="text-sm font-bold text-primary-700 hover:underline">{% trans "Clear filters" %}</a>
-    </div>
-    <form method="get" class="grid gap-4 md:grid-cols-[minmax(0,1fr)_18rem_auto] md:items-end">
+  <div class="promotion-page">
+    <form method="get" class="promotion-panel promotion-filter" aria-label="{% trans 'Find discounts' %}">
       {% include "ui/form_field.html" with field=filter_form.query only %}
       {% include "ui/form_field.html" with field=filter_form.status only %}
-      <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Apply filters" %}</button>
+      <div class="promotion-filter-actions">
+        <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Search" %}</button>
+        {% if filter_form.query.value or filter_form.status.value %}
+          <a href="{% url 'discounts:promotion_list' %}" class="promotion-link">{% trans "Clear filters" %}</a>
+        {% endif %}
+      </div>
     </form>
-  </section>
 
-  {% if promotions %}
-    <div class="ui-table-wrap">
-      <table class="ui-table">
-        <thead><tr><th>{% trans "Promotion" %}</th><th>{% trans "Discount" %}</th><th>{% trans "Eligible sales" %}</th><th>{% trans "Use" %}</th><th>{% trans "Status" %}</th><th><span class="sr-only">{% trans "Actions" %}</span></th></tr></thead>
-        <tbody class="divide-y divide-primary-100">
-          {% for promotion in promotions %}
-            <tr>
-              <td><strong class="font-mono">{{ promotion.code }}</strong><p class="mt-1 text-xs text-primary-600">{{ promotion.name }}</p></td>
-              <td class="whitespace-nowrap font-bold">{% if promotion.discount_type == "percentage" %}{{ promotion.value|floatformat:2 }}%{% else %}{{ promotion.value|floatformat:2 }}€{% endif %}</td>
-              <td><div class="flex max-w-md flex-wrap gap-1">{% for label in promotion.sale_channel_labels %}<span class="ui-badge ui-badge-info">{{ label }}</span>{% endfor %}</div></td>
-              <td><strong>{{ promotion.consumed_use_count }}</strong> {% trans "completed" %}{% if promotion.active_use_count != promotion.consumed_use_count %}<p class="mt-1 text-xs text-primary-600">{{ promotion.active_use_count }} {% trans "including reserved" %}</p>{% endif %}</td>
-              <td><span class="ui-badge {% if promotion.max_redemptions and promotion.active_use_count >= promotion.max_redemptions %}ui-badge-neutral{% elif promotion.is_current %}ui-badge-success{% elif promotion.is_active %}ui-badge-warning{% else %}ui-badge-neutral{% endif %}">{% if promotion.max_redemptions and promotion.active_use_count >= promotion.max_redemptions %}{% trans "Usage limit reached" %}{% elif promotion.is_current %}{% trans "Available" %}{% elif promotion.is_active %}{% trans "Scheduled or expired" %}{% else %}{% trans "Inactive" %}{% endif %}</span></td>
-              <td class="text-right"><a class="ui-btn ui-btn-secondary ui-btn-compact" href="{% url 'discounts:promotion_update' promotion.pk %}">{% trans "Manage" %}</a></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
-  {% else %}
-    {% include "ui/empty_state.html" with title=_("No promotions found") description=_("Create the first promotion or clear the current filters.") %}
-  {% endif %}
+    {% if promotions %}
+      <section class="promotion-panel promotion-directory" aria-label="{% trans 'Promotion codes' %}">
+        <div class="promotion-row promotion-row-labels" aria-hidden="true">
+          <span>{% trans "Promotion code" %}</span><span>{% trans "Discount" %}</span><span>{% trans "Eligible purchases" %}</span><span>{% trans "Usage" %}</span><span></span>
+        </div>
+        {% for promotion in promotions %}
+          {% url "discounts:promotion_update" promotion.pk as edit_url %}
+          <article class="promotion-row" aria-labelledby="promotion-{{ promotion.pk }}-name">
+            <div class="promotion-subject">
+              <h2 id="promotion-{{ promotion.pk }}-name"><a href="{{ edit_url }}">{{ promotion.name }}</a></h2>
+              <p><span class="promotion-code">{{ promotion.code }}</span> {% include "discounts/partials/status.html" with state=promotion.availability_state only %}</p>
+              {% if promotion.starts_at or promotion.ends_at %}
+                <dl class="promotion-validity promotion-note">
+                  {% if promotion.starts_at %}
+                    <div><dt>{% trans "Valid from" %}</dt><dd><time datetime="{{ promotion.starts_at|date:'c' }}">{{ promotion.starts_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd></div>
+                  {% endif %}
+                  {% if promotion.ends_at %}
+                    <div><dt>{% trans "Valid until" %}</dt><dd><time datetime="{{ promotion.ends_at|date:'c' }}">{{ promotion.ends_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd></div>
+                  {% endif %}
+                </dl>
+              {% endif %}
+            </div>
+            <div class="promotion-amount" aria-label="{% trans 'Discount' %}">
+              {% if promotion.discount_type == 'percentage' %}{{ promotion.value|floatformat:"-4" }}%{% else %}{{ promotion.value|floatformat:"-4" }} €{% endif %}
+            </div>
+            <p class="promotion-note">{{ promotion.purchase_channels|join:", " }}</p>
+            {% include "discounts/partials/usage.html" with promotion=promotion only %}
+            <a href="{{ edit_url }}" class="ui-btn ui-btn-secondary ui-btn-compact" aria-label="{% blocktrans with code=promotion.code %}Edit discount {{ code }}{% endblocktrans %}">{% trans "Edit" %}</a>
+          </article>
+        {% endfor %}
+        <div class="promotion-directory-foot">
+          {% blocktrans count total=paginator.count %}{{ total }} code{% plural %}{{ total }} codes{% endblocktrans %}
+        </div>
+      </section>
+      {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+    {% else %}
+      <section class="promotion-panel promotion-empty">
+        <h2>{% trans "No discounts found" %}</h2>
+        {% if filter_form.query.value or filter_form.status.value %}
+          <a class="promotion-link" href="{% url 'discounts:promotion_list' %}">{% trans "Clear filters" %}</a>
+        {% else %}
+          <a class="promotion-link" href="{{ create_url }}">{% trans "Create your first discount" %}</a>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <section class="promotion-panel promotion-manual" aria-labelledby="manual-adjustment">
+      <h2 id="manual-adjustment">{% trans "Manual price adjustment" %}</h2>
+      <p class="promotion-note">{% trans "For an individual exception, open the pending hotel booking and choose Adjust final price. The reason is saved in the booking history." %}</p>
+    </section>
+  </div>
 {% endblock %}

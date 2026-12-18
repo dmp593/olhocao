@@ -1,0 +1,14 @@
+{% load i18n %}
+
+{% if payment.checkout_url %}
+  <a class="ui-btn ui-btn-primary" href="{{ payment.checkout_url }}">{% trans "Continue secure payment" %}</a>
+{% endif %}
+{% if payment.can_verify %}
+  <form method="post" action="{% url 'activities:payment_return' entitlement.pk %}">
+    {% csrf_token %}
+    <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Check payment status" %}</button>
+  </form>
+{% endif %}
+{% if payment.needs_help %}
+  <a class="ui-btn ui-btn-secondary" href="{% url 'frontoffice:contact_us' %}">{% trans "Get payment help" %}</a>
+{% endif %}

@@ -1,83 +1,45 @@
 {% extends 'layouts/booking.html' %}
 {% load i18n %}
-{% load static %}
+
+{% block title %}{% trans "Hotel bookings" %} · Olhó Cão{% endblock %}
 
 {% block booking_content %}
-<section>
-    <div>
-        <div class="mb-8 flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
-            <div>
-                <p class="ui-kicker">{% trans "Hotel" %}</p>
-                <h1 class="ui-title">{% if user.is_staff %}{% trans "All hotel bookings" %}{% else %}{% trans "My hotel bookings" %}{% endif %}</h1>
-            </div>
-            
-            <!-- Filter Dropdown -->
-            <div class="relative">
-                <form method="get" class="flex flex-wrap items-end gap-2">
-                    <div><label for="status-filter" class="ui-label">{% trans "Filter by status" %}</label>
-                    <select 
-                        id="status-filter" 
-                        name="status"
-                        class="ui-field"
-                    >
-                        <option value="all" {% if status_filter == 'all' %}selected{% endif %}>
-                            {% trans "All Bookings" %}
-                        </option>
-                        <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>
-                            {% trans "Needs Payment" %}
-                        </option>
-                        <option value="disputed" {% if status_filter == 'disputed' %}selected{% endif %}>
-                            {% trans "Payment disputed" %}
-                        </option>
-                        <option value="active" {% if status_filter == 'active' %}selected{% endif %}>
-                            {% trans "Active Stays" %}
-                        </option>
-                        <option value="upcoming" {% if status_filter == 'upcoming' %}selected{% endif %}>
-                            {% trans "Upcoming Stays" %}
-                        </option>
-                        <option value="past" {% if status_filter == 'past' %}selected{% endif %}>
-                            {% trans "Past Stays" %}
-                        </option>
-                    </select></div>
-                    <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Apply filters" %}</button>
-                </form>
-            </div>
-        </div>
+  {% url 'hotel:booking_stay' as book_hotel_url %}
+  {% url 'hotel:booking_list' as all_bookings_url %}
+  {% trans "Book hotel" as book_hotel_label %}
+  {% include "ui/page_header.html" with title=_("Hotel bookings") action_url=book_hotel_url action_label=book_hotel_label only %}
 
-        <!-- Bookings Grid -->
-        {% if page_obj.object_list %}
-        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 mb-8">
-            {% for booking in page_obj %}
-                {% include "hotel/partials/booking_card.html" with booking=booking %}
-            {% endfor %}
-        </div>
+  {% if has_bookings %}
+    <form method="get" class="mb-6 flex flex-wrap items-end gap-3">
+      <div>
+        <label for="status-filter" class="ui-label">{% trans "Filter by status" %}</label>
+        <select id="status-filter" name="status" class="ui-field">
+          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>{% trans "All Bookings" %}</option>
+          <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>{% trans "Pending payment" %}</option>
+          <option value="disputed" {% if status_filter == 'disputed' %}selected{% endif %}>{% trans "Payment disputed" %}</option>
+          <option value="active" {% if status_filter == 'active' %}selected{% endif %}>{% trans "Active Stays" %}</option>
+          <option value="upcoming" {% if status_filter == 'upcoming' %}selected{% endif %}>{% trans "Upcoming Stays" %}</option>
+          <option value="past" {% if status_filter == 'past' %}selected{% endif %}>{% trans "Past Stays" %}</option>
+        </select>
+      </div>
+      <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Apply filters" %}</button>
+    </form>
+  {% endif %}
 
-        <!-- Pagination -->
-        <div class="flex justify-center items-center mt-8">
-            {% include "components/pagination.html" with page_obj=page_obj %}
-        </div>
-        {% else %}
-        <div class="ui-card text-center">
-            <div class="text-primary-400 mb-4">
-                {% include "icons/inbox.html" with class="w-16 h-16 mx-auto" %}
-            </div>
-            <h2 class="text-xl font-medium text-primary-800 mb-2">
-                {% trans "No bookings found" %}
-            </h2>
-            <p class="text-primary-600">
-                {% if status_filter != 'all' %}
-                    {% trans "You don't have any bookings with this status" %}
-                {% else %}
-                    {% trans "You haven't made any bookings yet" %}
-                {% endif %}
-            </p>
-            {% if status_filter != 'all' %}
-                <a href="?status=all" class="ui-link mt-4 inline-block">
-                    {% trans "View all bookings" %} →
-                </a>
-            {% endif %}
-        </div>
-        {% endif %}
+  {% if page_obj.object_list %}
+    <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+      {% for booking in page_obj %}
+        {% include "hotel/partials/booking_card.html" with booking=booking %}
+      {% endfor %}
     </div>
-</section>
+    {% if is_paginated %}
+      <div class="mt-8 flex justify-center">
+        {% include "components/pagination.html" with page_obj=page_obj %}
+      </div>
+    {% endif %}
+  {% elif has_bookings %}
+    {% include "ui/empty_state.html" with title=_("No bookings match this filter") action_url=all_bookings_url action_label=_("View all bookings") only %}
+  {% else %}
+    {% include "ui/empty_state.html" with title=_("You do not have any hotel bookings yet.") only %}
+  {% endif %}
 {% endblock %}

@@ -1,25 +1,31 @@
 {% extends "layouts/booking.html" %}
 {% load i18n static %}
 
+{% block title %}{% trans "Change booking dates" %} · Olhó Cão{% endblock %}
+
 {% block booking_content %}
-  <section class="py-8 sm:py-12">
+  <section class="customer-payment-flow py-8 sm:py-12">
     <div class="ui-container">
       {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Change booking dates") subtitle=_("Choose a new check-in date. The original length of stay is preserved automatically.") %}
       <div class="mx-auto max-w-4xl">
         {% include "hotel/partials/booking_summary.html" %}
         <form method="post" class="ui-card">
           {% csrf_token %}
+          {{ form.edit_revision }}
           <h2 class="flex items-center gap-2 font-serif text-xl font-bold text-primary-950">
             {% include "icons/calendar.html" with class="size-5 text-accent-600" %}{% trans "New dates" %}
           </h2>
           {% trans "The booking could not be changed" as form_error_title %}
           {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
-          <div class="mt-5 grid gap-5 sm:grid-cols-2">
+          {% include "ui/form_errors.html" with errors=form.edit_revision.errors title=form_error_title only %}
+          {% if form.non_field_errors or form.edit_revision.errors %}<a class="ui-link mt-3 inline-block" href="{{ request.path }}">{% trans "Reload booking dates" %}</a>{% endif %}
+          {% include "hotel/partials/promotion_service_dates.html" with starts_on=promotion_service_starts_on ends_on=promotion_service_ends_on only %}
+          <div class="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
             {% include "ui/form_field.html" with field=form.start_date only %}
             <div>
               <span class="ui-label">{% trans "New check-out date" %}</span>
               <output id="calculated-end-date" class="ui-field block bg-primary-50 font-bold" for="id_start_date">—</output>
-              <input type="hidden" id="duration-days" value="{{ booking.stays.first.duration_days }}">
+              <input type="hidden" id="duration-days" value="{{ form.duration|default:0 }}">
               <p class="ui-help">{% trans "Calculated automatically using the current length of stay." %}</p>
             </div>
           </div>

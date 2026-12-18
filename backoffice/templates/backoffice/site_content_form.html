@@ -1,31 +1,118 @@
 {% extends "layouts/backoffice.html" %}
-{% load i18n %}
+{% load i18n l10n static %}
 
 {% block title %}{% if object %}{% trans "Edit" %}{% else %}{% trans "Add" %}{% endif %} {{ collection.singular }} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  <a class="ui-back-link" href="{% url 'backoffice:site_content_collection' collection.slug %}">{% include "icons/arrow_left.html" with class="size-4" %}{{ collection.title }}</a>
-  <div class="mt-4">
-    {% include "ui/page_header.html" with kicker=_("Website content") title=collection.title subtitle=_("Complete both languages. Changes preserve the established layout and design system.") %}
-  </div>
+  {% url 'backoffice:site_content_collection' collection.slug as collection_url %}
+  <a class="ui-back-link" href="{{ collection_url }}">{% include "icons/arrow_left.html" with class="size-4" %}{{ collection.title }}</a>
+  <header class="management-page-heading management-site-heading">
+    <div>
+      <h1 class="ui-title">{% if object %}{% trans "Edit content" %}{% else %}{% trans "Add content" %}{% endif %}</h1>
+      <p class="ui-subtitle">{{ collection.title }}</p>
+    </div>
+    {% include "backoffice/partials/public_site_link.html" with public_url=collection.public_url only %}
+  </header>
 
-  <form method="post" enctype="multipart/form-data" class="ui-card mx-auto mt-8 max-w-5xl" novalidate>
+  <form method="post" enctype="multipart/form-data" class="management-site-entry-form" {% if preview %}data-site-preview{% endif %} novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger mb-6">{{ form.non_field_errors }}</div>{% endif %}
-    <div class="grid gap-5 md:grid-cols-2">
-      {% for field in form %}
-        {% include "ui/form_field.html" with field=field only %}
-      {% endfor %}
-    </div>
-    {% if object.image_url %}
-      <div class="mt-6 border-t border-primary-100 pt-6">
-        <p class="ui-label">{% trans "Current image" %}</p>
-        <img src="{{ object.image_url }}" alt="" class="mt-2 h-40 max-w-full rounded-xl object-cover">
+    {% if collection.slug == 'slides' and object %}<input type="hidden" name="slide_revision" value="{{ slide_revision }}">{% endif %}
+    {% include "backoffice/partials/site_content_errors.html" with form=form only %}
+    <div class="management-site-edit-layout{% if not preview %} management-site-edit-single{% endif %}">
+      <div class="management-site-edit-fields">
+        {% if image_field or shared_fields %}
+          <section class="management-site-panel management-site-editor-section" aria-labelledby="entry-settings-title">
+            <h2 id="entry-settings-title">{% if image_field %}{% trans "Image and settings" %}{% else %}{% trans "Content settings" %}{% endif %}</h2>
+            <div class="management-site-form-grid">
+              {% for field in shared_fields %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+            </div>
+            {% if image_field %}
+              <div class="management-site-image-field">
+                {% include "ui/form_field.html" with field=image_field only %}
+                <p class="ui-help">{% blocktrans with size=max_image_bytes|filesizeformat %}Up to {{ size }} per image.{% endblocktrans %}</p>
+                <p data-preview-error class="ui-error" role="status" hidden></p>
+                <a class="management-site-link management-site-preview-jump" href="#site-preview-title">{% trans "Preview" %}</a>
+              </div>
+            {% endif %}
+          </section>
+        {% endif %}
+
+        {% if bilingual_fields %}
+          <section class="management-site-panel management-site-editor-section" aria-labelledby="entry-copy-title">
+            <h2 id="entry-copy-title">{% trans "Text in both languages" %}</h2>
+            <div class="management-site-form-grid">
+              {% for language_code, label, fields in bilingual_fields %}
+                <fieldset class="management-site-language">
+                  <legend>{{ label }}</legend>
+                  {% for field in fields %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+                </fieldset>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
       </div>
-    {% endif %}
-    <div class="mt-8 flex flex-wrap justify-end gap-3 border-t border-primary-100 pt-6">
-      <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:site_content_collection' collection.slug %}">{% trans "Cancel" %}</a>
-      <button class="ui-btn ui-btn-primary" type="submit">{% trans "Save content" %}</button>
+
+      {% if preview %}
+        <section class="management-site-panel management-site-preview" aria-labelledby="site-preview-title"
+          data-preview-title-field="{{ preview.title_field }}" data-preview-body-field="{{ preview.body_field }}"
+          data-preview-current-image="{{ initial_image_url }}" data-preview-fallback-image="{{ fallback_image_url }}"
+          data-preview-max-bytes="{{ max_image_bytes|unlocalize }}"
+          data-preview-size-error="{% trans 'The website image is too large.' %}"
+          data-preview-type-error="{% trans 'Choose a JPEG, PNG, GIF or WebP image.' %}"
+          data-preview-read-error="{% trans 'This image could not be opened.' %}"
+          data-preview-current-label="{% trans 'Current image' %}"
+          data-preview-selected-label="{% trans 'Selected image' %}"
+          data-preview-empty-label="{% trans 'No image selected' %}">
+          <header class="management-site-panel-heading">
+            {% include "icons/frame.html" with class="size-5" %}
+            <h2 id="site-preview-title">{% trans "Preview" %}</h2>
+          </header>
+          <div class="management-site-preview-body">
+            <div data-preview-language-picker hidden>
+              <label for="site-preview-language" class="ui-label">{% trans "Preview language" %}</label>
+              <select id="site-preview-language" class="ui-field">
+                {% for code, label in preview_languages %}<option value="{{ code }}"{% if code == preview.language %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="management-site-preview-card" data-preview-card lang="{{ preview.language }}">
+              {% if image_field %}
+                <figure>
+                  <img data-preview-image {% if initial_image_url %}src="{{ initial_image_url }}"{% else %}hidden{% endif %} alt="{{ preview.alt }}">
+                  <figcaption data-preview-image-label>{% if initial_image_url %}{% trans "Current image" %}{% else %}{% trans "No image selected" %}{% endif %}</figcaption>
+                </figure>
+              {% endif %}
+              <div>
+                <p class="management-site-preview-title" data-preview-title>{{ preview.title }}</p>
+                <p class="management-site-preview-copy" data-preview-body>{{ preview.body }}</p>
+              </div>
+            </div>
+            <p class="ui-help">{% trans "The preview shows your edits. The website updates when you save published content." %}</p>
+          </div>
+        </section>
+      {% endif %}
     </div>
+
+    <section class="management-site-panel management-site-editor-section management-site-publication" aria-labelledby="entry-visibility-title">
+      <div class="management-site-publication-heading">
+        <h2 id="entry-visibility-title">{% trans "Publication" %}</h2>
+        {% if saved_visibility is not None %}
+          <span class="management-payment-badge {% if saved_visibility %}management-payment-badge-success{% endif %}">{% if saved_visibility %}{% trans "Currently published" %}{% else %}{% trans "Currently hidden" %}{% endif %}</span>
+        {% endif %}
+      </div>
+      <p>{% trans "Select Published to show this content on the website when you save. Leave it unchecked to keep it hidden." %}</p>
+      <div class="management-site-form-grid">
+        {% include "ui/form_field.html" with field=form.is_active only %}
+        {% include "ui/form_field.html" with field=form.order only %}
+      </div>
+      <p class="ui-help">{% if collection.slug == 'slides' %}{% trans "Enter a position in the selected carousel. Position 1 is first. A number beyond the list places the slide last." %}{% else %}{% trans "Lower order numbers appear first." %}{% endif %}</p>
+      <div class="management-site-form-actions">
+        <a class="ui-btn ui-btn-secondary" href="{{ collection_url }}">{% trans "Cancel" %}</a>
+        <button class="ui-btn ui-btn-primary" type="submit">{% trans "Save content" %}</button>
+      </div>
+    </section>
   </form>
+{% endblock %}
+
+{% block scripts %}
+  {% if preview %}<script defer src="{% static 'backoffice/site_content_preview.js' %}"></script>{% endif %}
 {% endblock %}

@@ -1,45 +1,61 @@
 {% load i18n %}
 <section
-  class="mt-6"
+  class="hotel-detail-anchor"
+  id="stay-{{ stay.pk }}-media"
+  aria-labelledby="stay-{{ stay.pk }}-media-title"
   data-stay-media
   data-can-edit="{% if can_edit %}true{% else %}false{% endif %}"
   data-close-label="{% trans 'Close media viewer' %}"
+  data-open-image-label="{% trans 'Open image' %}"
+  data-open-video-label="{% trans 'Open video' %}"
+  data-download-video-label="{% trans 'Download video' %}"
   data-delete-label="{% trans 'Delete media' %}"
   data-delete-confirmation="{% trans 'Remove this item?' %}"
+  data-uploaded-label="{% trans 'Added to the stay gallery.' %}"
+  data-removed-label="{% trans 'Removed from the stay gallery.' %}"
   data-action-error="{% trans 'The operation could not be completed. Please try again.' %}"
   {% if can_edit %}data-upload-url="{% url 'hotel:stay_media_upload' stay.id %}"{% endif %}>
-  <h3 class="mb-3 text-lg font-semibold text-primary-800 sm:text-xl">{% trans "Photo & Video Gallery" %}</h3>
+  <h4 id="stay-{{ stay.pk }}-media-title" class="mb-3 text-lg font-semibold text-primary-800 sm:text-xl">{% blocktranslate with dog=stay.pet.name %}Photos and videos of {{ dog }}{% endblocktranslate %}</h4>
 
   {% if can_edit %}
+    <p class="mb-3 text-sm text-primary-600" id="stay-{{ stay.pk }}-media-visibility">
+      {% with customer=stay.booking.customer.user.get_full_name|default:stay.booking.customer.user.username %}
+        {% blocktranslate with name=customer %}Published files are visible to {{ name }} in this booking and to the hotel team.{% endblocktranslate %}
+      {% endwith %}
+    </p>
     <div class="ui-media-drop-zone" data-media-drop-zone>
-      <label class="block cursor-pointer text-center">
-        <input type="file" multiple accept="image/*,video/*" class="sr-only" data-media-input>
-        <span class="text-sm text-primary-600 sm:text-base">
-          <span class="font-bold text-accent-700">{% trans "Drop files to upload" %}</span>
-          <span class="mx-1">·</span>
-          {% trans "or" %} <span class="underline">{% trans "browse" %}</span>
-        </span>
-        <span class="mt-1 block text-xs text-primary-500">{% trans "Images and videos supported. Large files upload in chunks." %}</span>
+      <label class="ui-stay-media-upload block cursor-pointer text-center">
+        <input type="file" multiple accept="image/*,video/*" class="sr-only" data-media-input aria-describedby="stay-{{ stay.pk }}-media-visibility">
+        <span class="font-bold text-accent-700">{% trans "Add photos or videos" %}</span>
+        <span class="mt-1 block text-sm text-primary-600">{% trans "You can also drop files here." %}</span>
       </label>
-      <div class="mt-3 space-y-2" data-media-progress aria-live="polite"></div>
+      <div class="space-y-2" data-media-progress aria-live="polite"></div>
+      <p class="text-sm font-bold text-primary-700" data-media-status role="status"></p>
     </div>
+    <noscript><p class="mt-2 text-sm text-primary-600">{% trans "Enable JavaScript to add files to the gallery." %}</p></noscript>
   {% endif %}
 
   <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4" data-media-gallery>
     {% for media in stay.media.all %}
-      <figure class="relative overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-primary-200">
+      {% url 'hotel:stay_media_download' stay.id media.id as media_url %}
+      <figure class="ui-stay-media-item">
         {% if media.content_type|default:''|slice:':5' == 'video' %}
-          <video src="{% url 'hotel:stay_media_download' stay.id media.id %}" class="h-32 w-full cursor-zoom-in object-cover" preload="metadata" muted></video>
+          <a class="ui-stay-media-open" href="{{ media_url }}" data-media-open data-media-kind="video" data-media-title="{{ media.original_filename }}" aria-label="{% trans 'Open video' %}: {{ media.original_filename }}">
+            <span class="ui-stay-media-video" aria-hidden="true"></span>
+          </a>
         {% else %}
-          <img src="{% url 'hotel:stay_media_download' stay.id media.id %}" class="h-32 w-full cursor-zoom-in object-cover" loading="lazy" alt="{{ media.original_filename }}">
+          <a class="ui-stay-media-open" href="{{ media_url }}" data-media-open data-media-kind="image" data-media-title="{{ media.original_filename }}" aria-label="{% trans 'Open image' %}: {{ media.original_filename }}">
+            <img src="{{ media_url }}" loading="lazy" alt="">
+          </a>
         {% endif %}
-        <figcaption class="truncate px-2 py-1 text-xs text-primary-600">{{ media.original_filename }}</figcaption>
-        {% if can_edit %}
-          <button type="button" data-delete-url="{% url 'hotel:stay_media_delete' stay.id media.id %}" aria-label="{% trans 'Delete media' %}" class="absolute right-1 top-1 rounded-full bg-red-700 px-2 py-1 text-xs text-white transition hover:bg-red-800">✕</button>
-        {% endif %}
+        <figcaption class="ui-stay-media-caption">
+          <span>{{ media.original_filename }}</span>
+          {% if can_edit %}
+            <button type="button" data-delete-url="{% url 'hotel:stay_media_delete' stay.id media.id %}" aria-label="{% trans 'Delete media' %}: {{ media.original_filename }}" class="ui-stay-media-delete">✕</button>
+          {% endif %}
+        </figcaption>
       </figure>
-    {% empty %}
-      <p class="col-span-full text-sm text-primary-500" data-media-empty>{% trans "No media yet." %}</p>
     {% endfor %}
+    <p class="col-span-full text-sm text-primary-600" data-media-empty{% if stay.media.all %} hidden{% endif %}>{% trans "No media yet." %}</p>
   </div>
 </section>

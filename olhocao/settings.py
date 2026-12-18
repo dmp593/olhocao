@@ -17,6 +17,8 @@ import environ
 from django.utils.csp import CSP
 from django.utils.translation import gettext_lazy as _
 
+from hotel.easypay_hosts import easypay_form_actions
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -113,6 +115,14 @@ MAILERS = {
     },
 }
 
+if DEBUG and os.environ.get("E2E_TESTING") == "True" and os.environ.get("E2E_DEMO_MODE") == "True":
+    # Distinguish both demo databases and the normal site on the same host.
+    demo_cookie_prefix = (
+        "olhocao_daily_demo" if os.environ.get("E2E_INSTALLED_DEMO") == "True" else "olhocao_demo"
+    )
+    SESSION_COOKIE_NAME = f"{demo_cookie_prefix}_sessionid"
+    CSRF_COOKIE_NAME = f"{demo_cookie_prefix}_csrftoken"
+
 if os.environ.get("E2E_TESTING") == "True":
     # Browser tests must never contact an external SMTP server, even when a
     # developer has real credentials in their local environment file.
@@ -151,6 +161,7 @@ INSTALLED_APPS = [
     # 3rd party apps,
     "toconline",
     # local apps
+    "olhocao.apps.OlhocaoConfig",
     "accounts",
     "pets",
     "discounts",
@@ -182,6 +193,8 @@ MIDDLEWARE = [
 if DEBUG:
     MIDDLEWARE.append("django_browser_reload.middleware.BrowserReloadMiddleware")
 
+CSRF_FAILURE_VIEW = "olhocao.error_views.csrf_failure"
+
 ROOT_URLCONF = "olhocao.urls"
 
 TEMPLATES = [
@@ -201,6 +214,7 @@ TEMPLATES = [
                 "backoffice.context_processors.unread_contact_requests_count",
                 "backoffice.context_processors.assisted_customer",
                 "frontoffice.context_processors.public_site_content",
+                "frontoffice.context_processors.public_metadata",
             ],
         },
     },
@@ -215,6 +229,23 @@ WSGI_APPLICATION = "olhocao.wsgi.application"
 DATABASES = {"default": env.db()}
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DATABASE_CONN_MAX_AGE", default=60)
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+if DATABASES["default"]["ENGINE"] == "django.db.backends.mysql":
+    # OAuth token rotation must commit independently of the caller's transaction.
+    DATABASES["toconline_oauth"] = {
+        **DATABASES["default"],
+        "ATOMIC_REQUESTS": False,
+        "AUTOCOMMIT": True,
+        "CONN_MAX_AGE": 0,
+        "TEST": {"MIRROR": "default"},
+    }
+elif (
+    DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3"
+    and DEBUG
+    and os.environ.get("E2E_TESTING") == "True"
+    and environment_file == "/dev/null"
+):
+    # Let concurrent requests wait for the writer lock before taking a read snapshot.
+    DATABASES["default"].setdefault("OPTIONS", {})["transaction_mode"] = "IMMEDIATE"
 
 
 # Password validation
@@ -283,7 +314,7 @@ STORAGES = {
     },
     "staticfiles": {
         "BACKEND": (
-            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            "olhocao.static_storage.DevelopmentStaticFilesStorage"
             if DEBUG
             else "whitenoise.storage.CompressedManifestStaticFilesStorage"
         ),
@@ -358,7 +389,7 @@ SECURE_CSP = {
     # A small number of templates use inline presentation values for dynamic
     # background images. Scripts remain nonce-only.
     "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
-    "form-action": [CSP.SELF],
+    "form-action": easypay_form_actions(EASYPAY_ENVIRONMENT),
     "frame-ancestors": [CSP.NONE],
 }
 

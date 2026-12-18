@@ -1,0 +1,12 @@
+{% load i18n %}
+{% if session.duration_minutes %}
+  <time datetime="PT{{ session.duration_minutes }}M">
+    {% if session.duration_hours and session.duration_remainder_minutes %}
+      {% blocktranslate with hours=session.duration_hours minutes=session.duration_remainder_minutes %}{{ hours }} h {{ minutes }} min{% endblocktranslate %}
+    {% elif session.duration_hours %}
+      {% blocktranslate with hours=session.duration_hours %}{{ hours }} h{% endblocktranslate %}
+    {% else %}
+      {% blocktranslate with minutes=session.duration_minutes %}{{ minutes }} min{% endblocktranslate %}
+    {% endif %}
+  </time>
+{% endif %}

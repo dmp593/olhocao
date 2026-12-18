@@ -8,16 +8,16 @@
   {% include "ui/breadcrumb.html" with url=booking_url label=_("Back to booking") only %}
   {% include "ui/page_header.html" with kicker=_("Hotel") title=_("Adjust final price") subtitle=_("Use a documented commercial gesture before payment. Original catalog prices remain unchanged.") only %}
 
-  <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+  <div class="ui-detail-layout"><div class="ui-detail-panels ui-detail-panels-price grid gap-6">
     <form method="post" class="ui-card">
       {% csrf_token %}
       {% trans "The price could not be changed" as form_error_title %}
       {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
-      <div class="grid gap-4 rounded-2xl bg-primary-50 p-5 sm:grid-cols-3">
-        <div><p class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Catalog subtotal" %}</p><p class="mt-1 text-xl font-bold text-primary-950">{{ booking.gross_total_price_eur|floatformat:2 }}€</p></div>
-        <div><p class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Current discount" %}</p><p class="mt-1 text-xl font-bold text-emerald-700">−{{ booking.discount_amount_eur_snapshot|floatformat:2 }}€</p></div>
-        <div><p class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Current final price" %}</p><p class="mt-1 text-xl font-bold text-accent-700">{{ booking.total_price_eur|floatformat:2 }}€</p></div>
-      </div>
+      <dl class="ui-detail-facts grid gap-4 rounded-2xl bg-primary-50 p-5">
+        <div><dt class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Catalog subtotal" %}</dt><dd class="mt-1 text-xl font-bold text-primary-950">{{ booking.gross_total_price_eur|floatformat:2 }}€</dd></div>
+        <div><dt class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Current discount" %}</dt><dd class="mt-1 text-xl font-bold text-emerald-700">−{{ booking.discount_amount_eur_snapshot|floatformat:2 }}€</dd></div>
+        <div><dt class="text-xs font-bold uppercase tracking-wide text-primary-500">{% trans "Current final price" %}</dt><dd class="mt-1 text-xl font-bold text-accent-700">{{ booking.total_price_eur|floatformat:2 }}€</dd></div>
+      </dl>
       <div class="mt-6 space-y-5">
         {% include "ui/form_field.html" with field=form.final_price_eur only %}
         {% include "ui/form_field.html" with field=form.reason only %}
@@ -39,7 +39,7 @@
         <li>• {% trans "Every previous adjustment and its reason" %}</li>
       </ul>
     </aside>
-  </div>
+  </div></div>
 
   <section class="mt-8" aria-labelledby="adjustment-history-title">
     <h2 id="adjustment-history-title" class="font-serif text-2xl font-bold text-primary-950">{% trans "Price adjustment history" %}</h2>

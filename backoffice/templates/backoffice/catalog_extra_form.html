@@ -1,0 +1,93 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Create extra" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  {% include "ui/breadcrumb.html" with url=back_url label=_("Extras") only %}
+  <div class="mt-4">
+    {% if review %}
+      {% include "ui/page_header.html" with title=_("Review extra") subtitle=form.cleaned_data.name_pt only %}
+    {% else %}
+      {% include "ui/page_header.html" with title=_("Create extra") subtitle=_("Set the price and choose where customers can add this extra.") only %}
+    {% endif %}
+  </div>
+  <div class="management-extra-editor">
+    {% if review %}
+      <div class="management-extra-sections">
+        <section class="ui-card" aria-labelledby="extra-review-destinations">
+          <h2 class="management-extra-title" id="extra-review-destinations">{% trans "Where it will appear" %}</h2>
+          {% if destinations %}
+            <ul class="management-extra-destinations">
+              {% for service, level in destinations %}
+                <li><strong>{{ service.name }}</strong><span>{% if level %}{{ level.name }}{% else %}{% trans "Whole service" %}{% endif %}</span></li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="ui-help">{% trans "This extra will be saved without a service assignment. You can assign it from Extras later." %}</p>
+          {% endif %}
+        </section>
+        <section class="ui-card" aria-labelledby="extra-review-price">
+          <h2 class="management-extra-title" id="extra-review-price">{% trans "Price for this extra" %}</h2>
+          <div class="management-extra-total"><strong>{{ form.cleaned_data.unit_price_eur|floatformat:2 }} €</strong><span>{{ tax_label }} · {% trans "VAT included" %}</span></div>
+        </section>
+        <div class="management-extra-actions">
+          <form method="post">
+            {% csrf_token %}
+            {% for field in form %}{{ field.as_hidden }}{% endfor %}
+            <input type="hidden" name="return_target" value="{{ return_target }}">
+            <input type="hidden" name="draft" value="{{ draft }}">
+            <button type="submit" name="action" value="edit" class="ui-btn ui-btn-secondary">{% trans "Back to editing" %}</button>
+          </form>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="review" value="{{ review }}">
+            <button type="submit" name="action" value="save" class="ui-btn ui-btn-primary">{% trans "Create extra" %}</button>
+          </form>
+        </div>
+      </div>
+    {% else %}
+      <form class="management-extra-sections" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="return_target" value="{{ return_target }}">
+        <input type="hidden" name="draft" value="{{ draft }}">
+        {% include "ui/form_errors.html" with form=form only %}
+        <section class="ui-card" aria-labelledby="new-extra-price">
+          <h2 class="management-extra-title" id="new-extra-price">{% trans "Name and price" %}</h2>
+          <div class="management-extra-fields">
+            {% include "ui/form_field.html" with field=form.name_pt only %}
+            {% include "ui/form_field.html" with field=form.name_en only %}
+            {% include "ui/form_field.html" with field=form.unit_price_eur only %}
+            {% include "ui/form_field.html" with field=form.tax_code only %}
+          </div>
+        </section>
+        <section class="ui-card" aria-labelledby="new-extra-where">
+          <h2 class="management-extra-title" id="new-extra-where">{% trans "Where customers can add this extra" %}</h2>
+          <p class="ui-help">{% trans "Choose the whole service or the levels that should offer this extra. You can also assign it later." %}</p>
+          {% if form.destinations.errors %}<div class="ui-error">{{ form.destinations.errors }}</div>{% endif %}
+          <div class="management-extra-groups">
+            {% for service, options in destination_groups %}
+              <fieldset>
+                <legend>{{ service.name }}</legend>
+                {% for key, label, checked in options %}
+                  <label><input class="ui-checkbox" type="checkbox" name="destinations" value="{{ key }}" {% if checked %}checked{% endif %}><span>{{ label }}</span></label>
+                {% endfor %}
+              </fieldset>
+            {% empty %}
+              <p class="ui-help">{% trans "No services are ready to accept extras." %}</p>
+            {% endfor %}
+          </div>
+        </section>
+        <div class="management-extra-actions">
+          <a class="ui-btn ui-btn-secondary" href="{{ back_url }}">{% trans "Cancel" %}</a>
+          <button type="submit" name="action" value="review" class="ui-btn ui-btn-primary">{% trans "Review extra" %}</button>
+        </div>
+      </form>
+    {% endif %}
+    <aside class="ui-card management-extra-help">
+      <h2 class="management-extra-title">{% trans "One price per extra" %}</h2>
+      <p class="ui-help">{% trans "The price applies each time a customer adds this extra, in any service where it is offered." %}</p>
+      {% if draft %}<p class="ui-help">{% trans "Your other pending selections stay in the extras editor." %}</p>{% endif %}
+    </aside>
+  </div>
+{% endblock %}

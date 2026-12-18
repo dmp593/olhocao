@@ -1,0 +1,10 @@
+{% load i18n %}
+{% if entitlement.pet.deleted_at %}
+  <span class="ui-badge ui-badge-neutral">{% trans "Dog profile removed" %}</span>
+{% elif entitlement.pet.owner_id != entitlement.customer_id %}
+  <span class="ui-badge ui-badge-neutral">{% trans "Dog no longer in this account" %}</span>
+{% elif entitlement.status == "active" and entitlement.customer_payment.badge == "success" and entitlement.credit_balance <= 0 and entitlement.offering_mode_snapshot != "subscription" %}
+  <span class="ui-badge ui-badge-neutral">{% trans "No uses left" %}</span>
+{% else %}
+  {% include "activities/includes/payment_badge.html" with payment=entitlement.customer_payment only %}
+{% endif %}

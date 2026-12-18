@@ -1,0 +1,32 @@
+{% load i18n %}
+<ul class="management-site-area-list" role="list">
+  {% for publication in legal_publications %}
+    <li class="management-site-area-row">
+      <div>
+        <h3>{{ publication.document_type.label }}</h3>
+        {% if publication.current %}
+          {% if publication.missing_languages %}
+            <p><span class="management-payment-badge management-payment-badge-warning">{% trans "Missing content" %}</span> {{ publication.missing_languages|join:", " }}</p>
+          {% else %}
+            <p><span class="management-payment-badge management-payment-badge-success">{% trans "In effect" %}</span> <time datetime="{{ publication.current.effective_date|date:'Y-m-d' }}">{{ publication.current.effective_date|date:"DATE_FORMAT" }}</time></p>
+          {% endif %}
+        {% else %}
+          <p><span class="management-payment-badge management-payment-badge-warning">{% trans "Not published" %}</span></p>
+          {% if publication.scheduled %}
+            <p>{% blocktranslate with effective_date=publication.scheduled.effective_date|date:"DATE_FORMAT" %}Scheduled for {{ effective_date }}{% endblocktranslate %}</p>
+          {% endif %}
+        {% endif %}
+      </div>
+      <div class="management-heading-actions">
+        <a class="management-site-link" href="{% url publication.public_route %}">{% trans "View page" %}<span class="sr-only"> {{ publication.document_type.label }}</span></a>
+        {% with document=publication.edit_target %}
+        {% if document %}
+          <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:legal_document_update' document.pk %}">{% trans "Edit" %}<span class="sr-only"> {{ publication.document_type.label }}</span></a>
+        {% else %}
+          <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:legal_document_create' %}?type={{ publication.document_type.value }}">{% trans "New Document" %}<span class="sr-only"> {{ publication.document_type.label }}</span></a>
+        {% endif %}
+        {% endwith %}
+      </div>
+    </li>
+  {% endfor %}
+</ul>

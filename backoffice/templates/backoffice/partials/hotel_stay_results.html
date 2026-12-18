@@ -1,0 +1,82 @@
+{% load i18n %}
+<section class="ui-card mb-6" aria-labelledby="stay-filters-title">
+  <div class="mb-4 flex items-center justify-between gap-3">
+    <h2 id="stay-filters-title" class="text-xl font-bold text-primary-950">{% trans "Find stays" %}</h2>
+    <a href="{% url 'backoffice:dashboard' %}?view=all" class="text-sm font-bold text-primary-600 hover:text-primary-950 hover:underline">{% trans "Clear filters" %}</a>
+  </div>
+  <form method="get">
+    <input type="hidden" name="view" value="all">
+    <div class="management-stay-search">
+      {% include "ui/form_field.html" with field=filter_form.q only %}
+      <button type="submit" class="ui-btn ui-btn-primary">{% trans "Search" %}</button>
+    </div>
+    <details class="management-stay-filters" {% if advanced_stay_filters %}open{% endif %}>
+      <summary>{% trans "Advanced filters" %}</summary>
+      <div class="ui-filter-grid">
+        {% for field in filter_form %}
+          {% if field.name != "q" %}{% include "ui/form_field.html" with field=field only %}{% endif %}
+        {% endfor %}
+      </div>
+      <div class="management-stay-advanced-actions">
+        {% if advanced_stay_filters %}
+          <a class="text-sm font-bold hover:underline" href="{% url 'backoffice:dashboard' %}?view=all{% if filter_form.q.value %}&amp;q={{ filter_form.q.value|urlencode }}{% endif %}">{% trans "Clear advanced filters" %}</a>
+        {% endif %}
+        <button type="submit" class="ui-btn ui-btn-primary">{% trans "Apply filters" %}</button>
+      </div>
+    </details>
+  </form>
+</section>
+
+<section aria-labelledby="stay-results-title">
+  <div class="mb-4 flex items-end justify-between gap-4">
+    <div>
+      <h2 id="stay-results-title" class="text-2xl font-bold text-primary-950">{% trans "Stays" %}</h2>
+      <p class="text-sm text-primary-600">{% blocktrans count counter=paginator.count %}{{ counter }} result{% plural %}{{ counter }} results{% endblocktrans %}</p>
+    </div>
+  </div>
+
+  {% if stays %}
+  <div class="ui-table-wrap management-operation-list">
+    <table class="ui-table management-operation-table" role="table" aria-labelledby="stay-results-title">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th id="stay-stay" role="columnheader" scope="col">{% trans "Stay" %}</th>
+          <th id="stay-customer-and-dog" role="columnheader" scope="col">{% trans "Customer and dog" %}</th>
+          <th id="stay-dates" role="columnheader" scope="col">{% trans "Dates" %}</th>
+          <th id="stay-care" role="columnheader" scope="col">{% trans "Care" %}</th>
+          <th id="stay-status" role="columnheader" scope="col">{% trans "Status" %}</th>
+          <th id="stay-actions" role="columnheader" scope="col"><span class="sr-only">{% trans "Actions" %}</span></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup" class="divide-y divide-primary-100">
+        {% for stay in stays %}
+        {% with dog_anchor=stay.pk|stringformat:"s" %}
+        {% with return_url=request.get_full_path|add:"#hotel-dog-"|add:dog_anchor %}
+        <tr role="row" class="hover:bg-primary-50">
+          <td role="cell" headers="stay-stay"><span class="management-operation-label" aria-hidden="true">{% trans "Stay" %}</span><div class="management-operation-value">
+            <a href="{% url 'hotel:booking_detail' stay.booking_id %}?next={{ return_url|urlencode:'' }}#stay-{{ stay.pk }}" class="font-bold text-accent-800 hover:underline">#{{ stay.booking_id }} · {{ stay.stay_name }}</a>
+            {% if stay.services.all %}<p class="mt-1 text-xs text-primary-500">{% blocktrans count counter=stay.services.all|length %}{{ counter }} extra{% plural %}{{ counter }} extras{% endblocktrans %}</p>{% endif %}
+          </div></td>
+          <td role="cell" headers="stay-customer-and-dog"><span class="management-operation-label" aria-hidden="true">{% trans "Customer and dog" %}</span><div class="management-operation-value">
+            {% include "hotel/partials/operational_stay_identity.html" with stay=stay return_url=return_url only %}
+          </div></td>
+          <td role="cell" headers="stay-dates" class="whitespace-nowrap"><span class="management-operation-label" aria-hidden="true">{% trans "Dates" %}</span><div class="management-operation-value">{{ stay.start_date|date:"d M Y" }}<br><span class="text-primary-500">{{ stay.end_date|date:"d M Y" }}</span></div></td>
+          <td role="cell" headers="stay-care"><span class="management-operation-label" aria-hidden="true">{% trans "Care" %}</span><div class="management-operation-value">
+            {% if stay.has_care_details %}{% include "hotel/partials/operational_stay_care.html" with stay=stay return_url=return_url only %}{% else %}<span class="text-primary-600">—</span>{% endif %}
+          </div></td>
+          <td role="cell" headers="stay-status"><span class="management-operation-label" aria-hidden="true">{% trans "Status" %}</span><div class="management-operation-value">{% include "hotel/partials/booking_status.html" with booking=stay.booking only %}</div></td>
+          <td role="cell" headers="stay-actions" class="text-right"><span class="management-operation-label" aria-hidden="true">{% trans "Actions" %}</span><div class="management-operation-value">{% include "hotel/partials/operational_stay_actions.html" with stay=stay return_url=return_url only %}</div></td>
+        </tr>
+        {% endwith %}
+        {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+  {% else %}
+    {% trans "No stays match these filters" as empty_title %}
+    {% trans "Try a broader date range or clear one of the status filters." as empty_description %}
+    {% include "ui/empty_state.html" with title=empty_title description=empty_description only %}
+  {% endif %}
+</section>

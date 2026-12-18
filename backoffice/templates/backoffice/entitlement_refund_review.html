@@ -1,0 +1,41 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n l10n %}
+
+{% block title %}{% trans "Review activity refund" %} · Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  <div class="mx-auto max-w-2xl">
+    {% include "ui/page_header.html" with title=_("Review activity refund") %}
+    <section class="ui-card mt-6">
+      <h2 class="text-xl font-bold text-primary-950">{{ entitlement.item_name_snapshot }} · {{ entitlement.pet.name }}</h2>
+      <dl class="mt-5 grid gap-4 sm:grid-cols-2">
+        <div><dt class="font-semibold text-primary-700">{% trans "Refund amount" %}</dt><dd class="text-lg font-bold">{{ refund.amount|floatformat:2 }} €</dd></div>
+        <div><dt class="font-semibold text-primary-700">{% trans "Refundable balance" %}</dt><dd>{{ refundable_balance|floatformat:2 }} €</dd></div>
+        <div class="sm:col-span-2"><dt class="font-semibold text-primary-700">{% trans "Reason" %}</dt><dd class="break-words">{{ refund.reason }}</dd></div>
+      </dl>
+      <div class="ui-alert {% if refund.revoke_remaining_access %}ui-alert-warning{% else %}ui-alert-info{% endif %} mt-5">
+        {% if refund.revoke_remaining_access %}
+          <p>{% trans "Once the provider confirms this refund, remaining access and credits will be removed. Future session reservations and open service requests under this purchase will be cancelled. This applies even to a partial refund." %}</p>
+          <dl class="mt-2">
+            <dt class="inline font-semibold">{% trans "Future session reservations currently affected" %}</dt>
+            <dd class="ml-1 inline">{{ future_reservation_count }}</dd>
+          </dl>
+          <p class="mt-2">{% trans "Separately purchased extras retain their own payment and fulfilment status." %}</p>
+        {% else %}
+          {% trans "The remaining access, credits and open service requests will stay available under the existing terms." %}
+        {% endif %}
+      </div>
+      <p class="mt-3 text-sm text-primary-700">{% trans "The credit note becomes available after the provider confirms the refund and TOConline issues it." %}</p>
+      <form class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end" method="post" action="{% url 'backoffice:entitlement_refund' entitlement.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="request_token" value="{{ request_token }}">
+        <input type="hidden" name="review_signature" value="{{ review_signature }}">
+        <input type="hidden" name="amount" value="{{ refund.amount|unlocalize }}">
+        <input type="hidden" name="reason" value="{{ refund.reason }}">
+        {% if refund.revoke_remaining_access %}<input type="hidden" name="revoke_remaining_access" value="true">{% endif %}
+        <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:entitlement_detail' entitlement.pk %}">{% trans "Back to purchase" %}</a>
+        <button class="ui-btn ui-btn-danger" type="submit" name="action" value="confirm">{% trans "Confirm refund" %}</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

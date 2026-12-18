@@ -1,0 +1,6 @@
+{% extends "hotel/booking_review.html" %}
+
+{% block booking_content %}
+  {% include "demo/payment_notice.html" with width_class="max-w-6xl" %}
+  {{ block.super }}
+{% endblock %}

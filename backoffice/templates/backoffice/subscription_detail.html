@@ -1,40 +1,95 @@
 {% extends "layouts/backoffice.html" %}
-{% load i18n l10n %}
+{% load custom_filters i18n l10n static %}
 
 {% block title %}{{ entitlement.item_name_snapshot }} | Olhó Cão{% endblock %}
 
+{% block scripts %}
+  {{ block.super }}
+  <script src="{% static 'js/backoffice/subscription_management.js' %}" defer></script>
+{% endblock %}
+
 {% block backoffice_content %}
   {% trans "System" as system_label %}
-  {% url 'backoffice:subscriptions' as subscriptions_url %}
-  <a class="mb-4 inline-flex font-bold text-primary-700 hover:underline" href="{{ subscriptions_url }}">← {% trans "Back to subscriptions" %}</a>
-  {% include "ui/page_header.html" with kicker=_("Subscription") title=entitlement.item_name_snapshot subtitle=entitlement.pet.name only %}
-  {% include "backoffice/partials/operations_subnav.html" %}
+  {% include "ui/breadcrumb.html" with url=subscriptions_url label=subscription_back_label only %}
+  {% include "ui/page_header.html" with kicker=_("Subscription") title=entitlement.item_name_snapshot only %}
 
-  <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    {% include "ui/stat_card.html" with label=_("Customer") value=entitlement.customer.user.get_full_name|default:entitlement.customer.user.username only %}
-    {% include "ui/stat_card.html" with label=_("Dog") value=entitlement.pet.name only %}
-    {% include "ui/stat_card.html" with label=_("State") value=entitlement.get_status_display only %}
-    {% include "ui/stat_card.html" with label=_("Weekly limit") value=entitlement.sessions_per_week_snapshot only %}
+  <div class="ui-card mb-6 [overflow-wrap:anywhere]">
+    <dl class="flex flex-wrap gap-x-6 gap-y-3">
+      {% include "backoffice/partials/entitlement_identity.html" with entitlement=entitlement identity_origin=request.get_full_path only %}
+      <div><dt class="text-sm text-primary-600">{% trans "State" %}</dt><dd class="font-bold">{{ entitlement.get_status_display }}</dd></div>
+      <div><dt class="text-sm text-primary-600">{% trans "Weekly limit" %}</dt><dd class="font-bold">{{ entitlement.sessions_per_week_snapshot }}</dd></div>
+    </dl>
+    <div class="mt-3">
+      <p class="ui-help">
+        {% if entitlement.status == "pending" %}
+          {% trans "The first payment still needs confirmation before the customer can use the subscription." %}
+        {% elif entitlement.status == "active" %}
+          {% trans "The subscription is running. Check the paid period and any access block before confirming bookings." %}
+        {% elif entitlement.status == "past_due" %}
+          {% trans "The last payment failed or was not confirmed. Access can continue until the end of a paid period, if there is one." %}
+        {% elif entitlement.status == "cancel_at_period_end" %}
+          {% trans "Automatic renewal has stopped. Access lasts until the end of the paid period unless it was blocked separately." %}
+        {% elif entitlement.status == "suspended" %}
+          {% if entitlement.resume_scheduled_at %}
+            {% trans "A new charge is scheduled. Access stays paused while payment is pending." %}
+          {% else %}
+            {% trans "Automatic charges and access are paused. Existing bookings stay on hold." %}
+          {% endif %}
+        {% elif entitlement.status == "cancelled" %}
+          {% trans "The subscription has ended and access has closed." %}
+        {% elif entitlement.status == "expired" %}
+          {% trans "The validity period ended and access has closed." %}
+        {% endif %}
+      </p>
+    </div>
   </div>
 
   {% if entitlement.access_blocked_at %}
-    <div class="ui-alert ui-alert-danger mb-6"><strong>{% trans "Operational access blocked" %}</strong><br>{{ entitlement.access_blocked_reason }}</div>
+    <div class="ui-alert ui-alert-danger mb-6">
+      <strong>{% trans "Operational access blocked" %}</strong>
+      <p>{% trans "This block stops new bookings and puts existing bookings on hold. Billing follows the subscription state." %}</p>
+      <p>{{ entitlement.access_blocked_reason }}</p>
+    </div>
   {% endif %}
   {% if entitlement.last_payment_error %}
     <div class="ui-alert ui-alert-warning mb-6"><strong>{% trans "Payment attention required" %}</strong><br>{{ entitlement.last_payment_error }}</div>
   {% endif %}
+  {% if entitlement.provider_operation %}
+    <div class="ui-alert ui-alert-warning mb-6">
+      <strong>{% trans "The subscription change is awaiting Easypay verification." %}</strong>
+      <p>{{ entitlement.provider_operation.get_action_display }}</p>
+      {% if entitlement.provider_operation.requires_review %}
+        <p>{% trans "Review the agreement in Easypay, then use Synchronize with Easypay." %}</p>
+      {% endif %}
+    </div>
+  {% endif %}
   {% if entitlement.resume_scheduled_at %}
-    <div class="ui-alert ui-alert-info mb-6">{% blocktrans with date=entitlement.resume_scheduled_at|date:"DATETIME_FORMAT" %}Resume scheduled for {{ date }}. Access is restored after a successful charge.{% endblocktrans %}</div>
+    <div class="ui-alert ui-alert-info mb-6">{% blocktrans with date=entitlement.resume_scheduled_at|date:"DATETIME_FORMAT" %}Next charge scheduled for {{ date }}. After Easypay confirms payment, access resumes if there is no separate access block.{% endblocktrans %}</div>
   {% endif %}
 
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]">
+  <div class="ui-detail-layout"><div class="ui-detail-panels ui-detail-panels-subscription grid gap-6">
     <div class="space-y-6">
+      {% if upcoming_reservations %}
+        <section class="ui-card" aria-labelledby="upcoming-reservations-title">
+          <h2 id="upcoming-reservations-title" class="text-2xl font-bold text-primary-950">{% trans "Upcoming sessions" %}</h2>
+          {% if entitlement.access_blocked_at or entitlement.status == "suspended" %}
+            <p class="ui-alert ui-alert-warning mt-3">{% trans "Existing reservations stay on hold until access is restored. Check with the customer before the session." %}</p>
+          {% elif entitlement.status == "cancelled" or entitlement.status == "expired" %}
+            <p class="ui-alert ui-alert-warning mt-3">{% trans "These reservations are linked to a service that has ended." %}</p>
+          {% endif %}
+          <ul class="mt-4 space-y-2">
+            {% for reservation in upcoming_reservations %}
+              <li>{{ reservation.session.title }} · {{ reservation.session.starts_at|date:"DATETIME_FORMAT" }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
       <section class="ui-card" aria-labelledby="cycles-title">
         <h2 id="cycles-title" class="text-2xl font-bold text-primary-950">{% trans "Billing cycles and documents" %}</h2>
         {% if cycles %}
           <div class="mt-5 space-y-4">
             {% for cycle in cycles %}
-              <article class="rounded-2xl border border-primary-100 p-4">
+              <article id="billing-cycle-{{ cycle.pk }}" class="rounded-2xl border border-primary-100 p-4">
                 <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                   <div><p class="font-bold text-primary-950">{% if cycle.period_start %}{{ cycle.period_start|date:"F Y" }}{% else %}{{ cycle.created_at|date:"F Y" }}{% endif %}</p><p class="text-sm text-primary-600">{{ cycle.amount_eur }} € · <span class="ui-badge {% if cycle.status == 'paid' %}ui-badge-success{% elif cycle.status == 'disputed' %}ui-badge-danger{% else %}ui-badge-warning{% endif %}">{{ cycle.get_status_display }}</span></p></div>
                   <div class="flex flex-wrap gap-2">
@@ -44,8 +99,15 @@
                 </div>
                 {% if cycle.document_status == 'failed' %}<p class="mt-3 text-sm font-bold text-red-700">{% trans "TOConline document requires attention." %}</p>{% endif %}
                 {% if cycle.status == 'disputed' %}<p class="ui-alert ui-alert-danger mt-3 text-sm">{% trans "This charge is disputed. Keep the original receipt and complete a financial and fiscal review before issuing any corrective document." %}</p>{% endif %}
-                <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div><dt class="text-primary-500">{% trans "Refund" %}</dt><dd class="font-bold">{{ cycle.get_refund_status_display }}</dd></div><div><dt class="text-primary-500">{% trans "Start" %}</dt><dd>{{ cycle.period_start|date:"SHORT_DATE_FORMAT"|default:"—" }}</dd></div><div><dt class="text-primary-500">{% trans "End" %}</dt><dd>{{ cycle.period_end|date:"SHORT_DATE_FORMAT"|default:"—" }}</dd></div></dl>
-                {% if cycle.status == 'paid' and cycle.refund_status != 'pending' and cycle.refund_status != 'refunded' %}
+                <dl class="ui-detail-facts mt-3 grid gap-2 text-sm"><div><dt class="text-primary-500">{% trans "Refund" %}</dt><dd class="font-bold">{{ cycle.get_refund_status_display }}</dd></div><div><dt class="text-primary-500">{% trans "Start" %}</dt><dd>{{ cycle.period_start|date:"SHORT_DATE_FORMAT"|default:"—" }}</dd></div><div><dt class="text-primary-500">{% trans "End" %}</dt><dd>{{ cycle.period_end|date:"SHORT_DATE_FORMAT"|default:"—" }}</dd></div></dl>
+                {% if cycle.credit_note_verification_pending %}<p class="ui-alert ui-alert-warning mt-3 text-sm">{% trans "The refund is confirmed. Its credit note awaits TOConline verification or financial review." %}</p>{% endif %}
+                {% if cycle.status == 'paid' and cycle.refund_requires_manual_retry %}
+                  <p class="ui-alert ui-alert-warning mt-3 text-sm">{% trans "This refund requires manual review." %}</p>
+                  <form class="mt-3" method="post" action="{% url 'backoffice:subscription_cycle_refund' cycle.pk %}">
+                    {% csrf_token %}
+                    <button class="ui-btn ui-btn-secondary" type="submit" name="action" value="review_retry">{% trans "Review refund retry" %}</button>
+                  </form>
+                {% elif cycle.status == 'paid' and cycle.refund_status != 'pending' and cycle.refund_status != 'refunded' %}
                   <details class="mt-4 rounded-xl bg-primary-50 p-3">
                     <summary class="cursor-pointer font-bold text-primary-800">{% trans "Request refund" %}</summary>
                     <form class="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end" method="post" action="{% url 'backoffice:subscription_cycle_refund' cycle.pk %}">
@@ -68,7 +130,20 @@
         <h2 id="history-title" class="text-2xl font-bold text-primary-950">{% trans "Administrative history" %}</h2>
         <ol class="mt-5 space-y-3">
           {% for event in management_events %}
-            <li class="border-l-2 border-accent-300 pl-4"><p class="font-bold">{{ event.get_action_display }}</p><p class="text-sm text-primary-600">{{ event.reason }}</p><p class="mt-1 text-xs text-primary-500">{{ event.created_at|date:"DATETIME_FORMAT" }} · {{ event.actor.get_full_name|default:event.actor.username|default:system_label }}</p></li>
+            <li class="border-l-2 border-accent-300 pl-4">
+              <p class="font-bold">{{ event.get_action_display }}</p><p class="text-sm text-primary-600">{{ event.reason }}</p><p class="mt-1 text-xs text-primary-500">{{ event.created_at|date:"DATETIME_FORMAT" }} · {% if event.actor %}{{ event.actor.get_full_name|default:event.actor.username }}{% else %}{{ system_label }}{% endif %}</p>
+              {% if event.details.cancelled_reservation_ids %}
+                <p class="mt-2 text-sm">{% blocktranslate count count=event.details.cancelled_reservation_ids|length %}{{ count }} future reservation cancelled.{% plural %}{{ count }} future reservations cancelled.{% endblocktranslate %}</p>
+              {% endif %}
+              {% if event.details.add_on_follow_up_ids %}
+                <p class="mt-2 text-sm font-bold">{% trans "Separate extras to review with the customer" %}</p>
+                <ul class="mt-1 flex flex-wrap gap-3 text-sm">
+                  {% for purchase in event.details.add_on_follow_up_ids %}
+                    <li><a class="underline" href="{% url 'backoffice:entitlement_detail' purchase %}">{% blocktranslate with id=purchase %}Extra #{{ id }}{% endblocktranslate %}</a></li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </li>
           {% empty %}<li class="ui-empty">{% trans "No administrative changes yet." %}</li>{% endfor %}
         </ol>
       </section>
@@ -86,7 +161,7 @@
             <li class="rounded-xl border border-primary-100 p-4">
               <p class="font-bold">+{{ adjustment.extra_uses }} · {% blocktranslate with week=adjustment.week_start|date:"SHORT_DATE_FORMAT" %}week of {{ week }}{% endblocktranslate %}</p>
               <p class="mt-1 text-sm text-primary-600">{{ adjustment.reason }}</p>
-              <p class="mt-1 text-xs text-primary-500">{{ adjustment.created_at|date:"DATETIME_FORMAT" }} · {{ adjustment.created_by.get_full_name|default:adjustment.created_by.username|default:system_label }}</p>
+              <p class="mt-1 text-xs text-primary-500">{{ adjustment.created_at|date:"DATETIME_FORMAT" }} · {% if adjustment.created_by %}{{ adjustment.created_by.get_full_name|default:adjustment.created_by.username }}{% else %}{{ system_label }}{% endif %}</p>
             </li>
           {% empty %}
             <li class="ui-empty">{% trans "No additional weekly uses have been granted." %}</li>
@@ -97,12 +172,37 @@
 
     <aside class="ui-card h-fit" aria-labelledby="manage-title">
       <h2 id="manage-title" class="text-2xl font-bold text-primary-950">{% trans "Manage subscription" %}</h2>
-      <p class="mt-2 text-sm text-primary-600">{% trans "Financial history is never rewritten. Every action below is recorded permanently." %}</p>
-      <form class="mt-5 space-y-4" method="post" action="{% url 'backoffice:subscription_action' entitlement.pk %}">
+      <p class="ui-help">{% trans "Request refunds for past payments separately in Billing cycles and documents." %}</p>
+      {% include "ui/error_summary.html" with form=management_form only %}
+      <form class="mt-5 space-y-4" method="post" action="{% url 'backoffice:subscription_action' entitlement.pk %}" data-subscription-management>
         {% csrf_token %}
-        {% for field in management_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+        {% with field=management_form.action %}
+          <div class="min-w-0">
+            <label for="{{ field.id_for_label }}" class="ui-label">{{ field.label }}</label>
+            {{ field|add_class:"ui-field" }}
+            <p id="{{ field.auto_id }}_helptext" class="ui-help" role="status" aria-atomic="true" data-action-help="{{ field.help_text }}">{{ management_form.selected_action_help }}</p>
+            {% if field.errors %}<div class="ui-error">{{ field.errors }}</div>{% endif %}
+            <details class="mt-2" data-action-guide>
+              <summary class="cursor-pointer ui-link">{% trans "What each action does" %}</summary>
+              <dl class="ui-help space-y-2">
+                {% for action, label, help_text in management_form.action_help_options %}
+                  <div>
+                    <dt class="font-bold">{{ label }}</dt>
+                    <dd data-action-value="{{ action }}">{{ help_text }}</dd>
+                  </div>
+                {% endfor %}
+              </dl>
+            </details>
+          </div>
+        {% endwith %}
+        {% include "ui/form_field.html" with field=management_form.reason only %}
+        {% if management_form.resume_available or management_form.resume_at.errors %}
+          <div data-resume-date>
+            {% include "ui/form_field.html" with field=management_form.resume_at only %}
+          </div>
+        {% endif %}
         <button class="ui-btn ui-btn-primary w-full" type="submit">{% trans "Apply administrative action" %}</button>
       </form>
     </aside>
-  </div>
+  </div></div>
 {% endblock %}

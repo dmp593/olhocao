@@ -1,17 +1,30 @@
 from django.urls import path
 
 from backoffice import views
+from backoffice.catalog_extras import CatalogExtraCreateView
+from backoffice.catalog_imports import CatalogImportView
+from backoffice.catalog_service_create import CatalogServiceCreateView
+from backoffice.overview import OverviewView
+from backoffice.payments import PaymentsView
+from backoffice.slide_ordering import HomeSlideOrderView
 
 app_name = "backoffice"
 
 
 urlpatterns = [
+    path("", OverviewView.as_view(), name="overview"),
     path("dashboard/", views.DashboardView.as_view(), name="dashboard"),
+    path("payments/", PaymentsView.as_view(), name="payments"),
     path("site-content/", views.SiteContentIndexView.as_view(), name="site_content"),
     path(
         "site-content/settings/",
         views.SiteSettingsUpdateView.as_view(),
         name="site_settings",
+    ),
+    path(
+        "site-content/settings/<slug:section>/",
+        views.SiteSettingsUpdateView.as_view(),
+        name="site_settings_section",
     ),
     path(
         "site-content/<slug:collection>/",
@@ -27,6 +40,11 @@ urlpatterns = [
         "site-content/<slug:collection>/<int:pk>/edit/",
         views.ContentEntryUpdateView.as_view(),
         name="site_content_edit",
+    ),
+    path(
+        "site-content/slides/<slug:kind>/order/",
+        HomeSlideOrderView.as_view(),
+        name="home_slide_order",
     ),
     path("activities/", views.ActivitiesDashboardView.as_view(), name="activities_dashboard"),
     path(
@@ -45,6 +63,11 @@ urlpatterns = [
         "activities/trainers/<int:pk>/edit/",
         views.TrainerUpdateView.as_view(),
         name="trainer_edit",
+    ),
+    path(
+        "activities/trainers/<int:pk>/photo/",
+        views.TrainerPhotoView.as_view(),
+        name="trainer_photo",
     ),
     path(
         "activities/schedules/",
@@ -115,9 +138,19 @@ urlpatterns = [
     ),
     path("catalog/", views.CatalogListView.as_view(), name="catalog"),
     path(
+        "catalog/services/create/",
+        CatalogServiceCreateView.as_view(),
+        name="catalog_service_create",
+    ),
+    path(
         "catalog/optional-services/",
         views.CatalogOptionalServicesView.as_view(),
         name="catalog_optional_services",
+    ),
+    path(
+        "catalog/optional-services/create/",
+        CatalogExtraCreateView.as_view(),
+        name="catalog_extra_create",
     ),
     path(
         "catalog/types/create/",
@@ -164,11 +197,21 @@ urlpatterns = [
         views.CatalogProjectionListView.as_view(),
         name="catalog_projections",
     ),
+    path(
+        "catalog/projections/<int:pk>/use/",
+        CatalogImportView.as_view(),
+        name="catalog_item_adopt",
+    ),
     path("catalog/sync/", views.CatalogSyncView.as_view(), name="catalog_sync"),
     path(
         "activities/sessions/create/",
         views.ActivitySessionCreateView.as_view(),
         name="activity_session_create",
+    ),
+    path(
+        "activities/sessions/<int:pk>/",
+        views.ActivitySessionDetailView.as_view(),
+        name="activity_session_detail",
     ),
     path(
         "activities/sessions/<int:pk>/edit/",
@@ -194,6 +237,11 @@ urlpatterns = [
     path("users/", views.UsersListView.as_view(), name="users_list"),
     path("users/<int:pk>/", views.UserDetailView.as_view(), name="user_detail"),
     path("users/<int:pk>/edit/", views.UserUpdateView.as_view(), name="user_edit"),
+    path(
+        "users/<int:pk>/documents/",
+        views.CustomerDocumentsView.as_view(),
+        name="customer_documents",
+    ),
     path(
         "users/<int:pk>/password/",
         views.CustomerPasswordSetView.as_view(),

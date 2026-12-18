@@ -5,16 +5,23 @@
 
 {% block backoffice_content %}
   {% trans "System" as system_label %}
-  <a class="mb-5 inline-flex font-bold text-primary-700 hover:underline" href="{% url 'backoffice:user_detail' entitlement.customer.user_id %}">← {% trans "Back to customer" %}</a>
-  {% include "ui/page_header.html" with kicker=entitlement.get_offering_mode_snapshot_display title=entitlement.item_name_snapshot subtitle=entitlement.pet.name only %}
-  {% include "backoffice/partials/operations_subnav.html" %}
+  {% if payments_return_url %}
+    {% include "ui/breadcrumb.html" with url=payments_return_url label=_("Back to payments") only %}
+  {% else %}
+    {% url 'backoffice:user_detail' entitlement.customer.user_id as customer_url %}
+    {% include "ui/breadcrumb.html" with url=customer_url label=_("Back to customer") only %}
+  {% endif %}
+  {% include "ui/page_header.html" with kicker=entitlement.get_offering_mode_snapshot_display title=entitlement.item_name_snapshot only %}
 
-  <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    {% include "ui/stat_card.html" with label=_("Customer") value=entitlement.customer.user.get_full_name|default:entitlement.customer.user.username only %}
-    {% include "ui/stat_card.html" with label=_("Dog") value=entitlement.pet.name only %}
-    {% include "ui/stat_card.html" with label=_("State") value=entitlement.get_status_display only %}
-    {% include "ui/stat_card.html" with label=_("Paid total") value=entitlement.total_price_eur suffix="€" only %}
-  </div>
+  {% if entitlement.currency_snapshot|upper == "EUR" %}{% firstof "€" as currency %}{% else %}{% firstof entitlement.currency_snapshot as currency %}{% endif %}
+  <dl class="ui-card mb-6 flex flex-wrap gap-x-6 gap-y-3 [overflow-wrap:anywhere]">
+    {% include "backoffice/partials/entitlement_identity.html" with entitlement=entitlement identity_origin=entitlement_profile_origin only %}
+    <div><dt class="text-sm text-primary-600">{% trans "State" %}</dt><dd class="font-bold">{{ entitlement.get_status_display }}</dd></div>
+    <div><dt class="text-sm text-primary-600">{% trans "Purchase total" %}</dt><dd class="font-bold">{{ entitlement.total_price_eur|floatformat:2 }} {{ currency }}</dd></div>
+    {% if entitlement.offering_mode_snapshot == "pack" %}
+      <div><dt class="text-sm text-primary-600">{% trans "Remaining credits" %}</dt><dd class="font-bold">{{ entitlement.credit_balance }}</dd></div>
+    {% endif %}
+  </dl>
 
   {% if entitlement.access_blocked_at %}
     <div class="ui-alert ui-alert-danger mb-6">
@@ -29,7 +36,7 @@
     </div>
   {% endif %}
 
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,.75fr)]">
+  <div class="ui-detail-layout"><div class="ui-detail-panels ui-detail-panels-purchase grid gap-6">
     <div class="space-y-6">
       <section class="ui-card" aria-labelledby="purchase-financial-title">
         <div class="flex flex-wrap items-start justify-between gap-4">
@@ -41,11 +48,11 @@
             {% if entitlement.paid_at %}{% trans "Payment captured" %}{% else %}{% trans "Awaiting payment" %}{% endif %}
           </span>
         </div>
-        <dl class="mt-5 grid gap-4 rounded-2xl bg-primary-50 p-5 sm:grid-cols-2">
+        <dl class="ui-detail-facts mt-5 grid gap-4 rounded-2xl bg-primary-50 p-5">
           <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Catalog type" %}</dt><dd class="mt-1 font-bold">{{ entitlement.catalog_type_name_snapshot }}</dd></div>
           <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Level" %}</dt><dd class="mt-1 font-bold">{{ entitlement.catalog_level_name_snapshot|default:"—" }}</dd></div>
-          <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Original price" %}</dt><dd class="mt-1 font-bold">{{ entitlement.unit_price_eur_snapshot }} €</dd></div>
-          <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Discount" %}</dt><dd class="mt-1 font-bold">{{ entitlement.discount_amount_eur_snapshot }} €</dd></div>
+          <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Original price" %}</dt><dd class="mt-1 font-bold">{{ entitlement.unit_price_eur_snapshot|floatformat:2 }} {{ currency }}</dd></div>
+          <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Discount" %}</dt><dd class="mt-1 font-bold">{{ entitlement.discount_amount_eur_snapshot|floatformat:2 }} {{ currency }}</dd></div>
           <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Purchased" %}</dt><dd class="mt-1">{{ entitlement.created_at|date:"DATETIME_FORMAT" }}</dd></div>
           <div><dt class="text-xs font-bold uppercase text-primary-500">{% trans "Paid" %}</dt><dd class="mt-1">{{ entitlement.paid_at|date:"DATETIME_FORMAT"|default:"—" }}</dd></div>
         </dl>
@@ -60,8 +67,16 @@
 
       <section class="ui-card" aria-labelledby="delivery-title">
         <h2 id="delivery-title" class="font-serif text-2xl font-bold text-primary-950">{% trans "Uses and service delivery" %}</h2>
-        {% if entitlement.offering_mode_snapshot == "pack" %}
-          <p class="mt-2 text-primary-600">{% blocktrans with balance=entitlement.credit_balance %}{{ balance }} pack uses remain.{% endblocktrans %}</p>
+        {% if upcoming_reservations %}
+          <h3 class="mt-5 text-lg font-bold text-primary-950">{% trans "Upcoming sessions" %}</h3>
+          <ul class="mt-3 space-y-3">
+            {% for reservation in upcoming_reservations %}
+              <li class="rounded-xl border border-primary-100 p-3">
+                {{ reservation.session.title }} · {{ reservation.session.starts_at|date:"DATETIME_FORMAT" }}
+                {% if reservation.access_warning %}<p class="mt-1 text-sm font-bold">{{ reservation.access_warning }}</p>{% endif %}
+              </li>
+            {% endfor %}
+          </ul>
         {% endif %}
         {% if fulfilments %}
           <div class="mt-5 space-y-3">
@@ -103,14 +118,22 @@
         {% if refunds %}
           <div class="mt-5 space-y-4">
             {% for refund in refunds %}
-              <article class="rounded-2xl border border-primary-100 p-4">
+              <article id="purchase-refund-{{ refund.pk }}" class="rounded-2xl border border-primary-100 p-4">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div><p class="font-bold text-primary-950">{{ refund.amount_eur }} €</p><p class="mt-1 text-sm text-primary-600">{{ refund.reason }}</p></div>
                   <span class="ui-badge {% if refund.status == 'refunded' %}ui-badge-success{% elif refund.status == 'failed' %}ui-badge-danger{% else %}ui-badge-warning{% endif %}">{{ refund.get_status_display }}</span>
                 </div>
-                <p class="mt-3 text-xs text-primary-500">{{ refund.requested_at|date:"DATETIME_FORMAT" }} · {{ refund.requested_by.get_full_name|default:refund.requested_by.username|default:system_label }}</p>
+                <p class="mt-3 text-xs text-primary-500">{{ refund.requested_at|date:"DATETIME_FORMAT" }} · {% if refund.requested_by %}{{ refund.requested_by.get_full_name|default:refund.requested_by.username }}{% else %}{{ system_label }}{% endif %}</p>
                 {% if refund.provider_error %}<p class="ui-alert ui-alert-danger mt-3 text-sm">{{ refund.provider_error }}</p>{% endif %}
-                {% if refund.document_error %}<p class="ui-alert ui-alert-warning mt-3 text-sm">{% trans "The refund is confirmed, but its TOConline credit note still requires an automatic retry." %}</p>{% endif %}
+                {% if refund.refund_requires_manual_retry %}<p class="ui-alert ui-alert-warning mt-3 text-sm">{% trans "This refund requires manual review." %}</p>{% endif %}
+                {% if refund.credit_note_verification_pending or refund.document_error %}<p class="ui-alert ui-alert-warning mt-3 text-sm">{% trans "The refund is confirmed. Its credit note awaits TOConline verification or financial review." %}</p>{% endif %}
+                {% if refund.status == 'pending' or refund.status == 'failed' %}
+                  <form class="mt-3" method="post" action="{% url 'backoffice:entitlement_refund' entitlement.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="refund_id" value="{{ refund.pk }}">
+                    <button class="ui-btn ui-btn-secondary" type="submit" name="action" value="recover">{% trans "Check or recover this refund" %}</button>
+                  </form>
+                {% endif %}
                 {% if refund.toconline_amend_document_id %}
                   <div class="mt-4 border-t border-primary-100 pt-4"><a class="ui-btn ui-btn-secondary" href="{% url 'activities:purchase_refund_document_pdf' refund.pk %}" target="_blank" rel="noopener noreferrer">{% trans "Credit note PDF" %}</a></div>
                 {% endif %}
@@ -126,7 +149,21 @@
         <h2 id="purchase-history-title" class="font-serif text-2xl font-bold text-primary-950">{% trans "Administrative history" %}</h2>
         <ol class="mt-5 space-y-3">
           {% for event in management_events %}
-            <li class="border-l-2 border-accent-300 pl-4"><p class="font-bold">{{ event.get_action_display }}</p><p class="text-sm text-primary-600">{{ event.reason }}</p><p class="mt-1 text-xs text-primary-500">{{ event.created_at|date:"DATETIME_FORMAT" }} · {{ event.actor.get_full_name|default:event.actor.username|default:system_label }}</p></li>
+            <li class="border-l-2 border-accent-300 pl-4">
+              <p class="font-bold">{{ event.get_action_display }}</p>
+              <p class="text-sm text-primary-600">{{ event.reason }}</p>
+              <p class="mt-1 text-xs text-primary-500">{{ event.created_at|date:"DATETIME_FORMAT" }} · {% if event.actor %}{{ event.actor.get_full_name|default:event.actor.username }}{% else %}{{ system_label }}{% endif %}</p>
+              {% if event.details.add_on_follow_up_ids %}
+                <div class="ui-alert ui-alert-warning mt-3 text-sm">
+                  <p>{% trans "Review the separately purchased extras linked to these cancelled sessions." %}</p>
+                  <ul class="mt-2 flex flex-wrap gap-3">
+                    {% for add_on_id in event.details.add_on_follow_up_ids %}
+                      <li><a class="font-semibold underline" href="{% url 'backoffice:entitlement_detail' add_on_id %}">{% trans "Purchase" %} #{{ add_on_id }}</a></li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              {% endif %}
+            </li>
           {% empty %}<li class="ui-empty">{% trans "No administrative changes yet." %}</li>{% endfor %}
         </ol>
       </section>
@@ -152,9 +189,10 @@
         {% if can_request_refund %}
           <form class="mt-5 space-y-4" method="post" action="{% url 'backoffice:entitlement_refund' entitlement.pk %}">
             {% csrf_token %}
-            {% for field in refund_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
-            <div class="ui-alert ui-alert-warning text-sm">{% trans "Only a confirmed provider refund revokes access and creates the corrective fiscal document." %}</div>
-            <button class="ui-btn ui-btn-danger w-full" type="submit">{% trans "Request refund" %}</button>
+            {% for field in refund_form.hidden_fields %}{{ field }}{% endfor %}
+            {% for field in refund_form.visible_fields %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+            <p class="text-sm text-primary-700">{% trans "Pending and failed refund requests still reserve their amounts." %}</p>
+            <button class="ui-btn ui-btn-secondary w-full" type="submit" name="action" value="review">{% trans "Review refund" %}</button>
           </form>
         {% elif not entitlement.paid_at %}
           <p class="ui-empty mt-5">{% trans "An unpaid purchase cannot be refunded." %}</p>
@@ -163,5 +201,5 @@
         {% endif %}
       </section>
     </aside>
-  </div>
+  </div></div>
 {% endblock %}

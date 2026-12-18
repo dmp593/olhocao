@@ -9,7 +9,9 @@ from django.forms import inlineformset_factory
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from accounts.forms import BillingPhoneField, TaxNumberField
 from accounts.models import CustomerProfile
+from accounts.services.emails import available_email, lock_available_email
 from activities.models import (
     RESERVED_PLACE_STATUSES,
     ActivitySession,
@@ -19,8 +21,14 @@ from activities.models import (
     ServiceFulfilmentStatus,
     Trainer,
 )
-from activities.services.calendar import closure_reason, trainers_have_conflict
-from catalog.models import CatalogLevel, CatalogType, CatalogWorkflow
+from activities.services.calendar import (
+    closure_reason,
+    lock_session_trainers,
+    trainers_have_conflict,
+)
+from activities.services.reservation_schedule import validate_reserved_session_move
+from backoffice.schedule_widgets import ScheduleCheckboxes, ScheduleLevelCheckboxes
+from catalog.models import AddOnAvailability, CatalogLevel, CatalogType, CatalogWorkflow
 from frontoffice.models import (
     ContactSubject,
     HomeSlide,
@@ -34,12 +42,14 @@ from frontoffice.models import (
 )
 from hotel.models import (
     BookingDocumentStatus,
+    BookingService,
     BookingStatus,
     CatalogBookingKind,
     CatalogItem,
     CatalogItemOrigin,
     PaymentStatus,
 )
+from olhocao.public_image_fields import FrontofficePublicImageField
 
 from .translation import LegalDocument, LegalDocumentSection, LegalDocumentSectionLineItem
 
@@ -47,21 +57,20 @@ from .translation import LegalDocument, LegalDocumentSection, LegalDocumentSecti
 class CustomerInvitationForm(forms.Form):
     first_name = forms.CharField(max_length=50, label=_("First name"))
     last_name = forms.CharField(max_length=50, label=_("Last name"))
-    email = forms.EmailField(label=_("Email address"))
+    email = forms.EmailField(max_length=254, label=_("Email address"))
     username = forms.CharField(
         max_length=150,
         label=_("Username"),
         help_text=_("The invitation email tells the customer which username to use."),
     )
-    phone = forms.CharField(max_length=30, label=_("Phone number"))
-    vat = forms.CharField(max_length=30, label=_("VAT number"))
+    phone = BillingPhoneField(
+        label=_("Phone number"),
+        widget=forms.TextInput(attrs={"autocomplete": "off", "inputmode": "tel"}),
+    )
+    vat = TaxNumberField(label=_("VAT number"))
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        User = get_user_model()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError(_("A user with this email address already exists."))
-        return email
+        return available_email(self.cleaned_data["email"])
 
     def clean_username(self):
         username = self.cleaned_data["username"].strip()
@@ -77,24 +86,39 @@ class CustomerInvitationForm(forms.Form):
             username=self.cleaned_data["username"],
             first_name=self.cleaned_data["first_name"].strip(),
             last_name=self.cleaned_data["last_name"].strip(),
-            email=self.cleaned_data["email"],
+            email=lock_available_email(self.cleaned_data["email"]),
             is_active=True,
         )
         user.set_unusable_password()
         user.save()
         CustomerProfile.objects.create(
             user=user,
-            billing_phone=self.cleaned_data["phone"].strip(),
-            tax_number=self.cleaned_data["vat"].strip(),
+            billing_phone=self.cleaned_data["phone"],
+            tax_number=self.cleaned_data["vat"],
         )
         return user
+
+
+class ContactRequestFilterForm(forms.Form):
+    q = forms.CharField(label=_("Search contact requests"), max_length=128, required=False)
+    status = forms.ChoiceField(
+        label=_("State"),
+        choices=(("", _("All requests")), ("unread", _("Unread")), ("read", _("Read"))),
+        required=False,
+    )
+    subject = forms.ModelChoiceField(
+        label=_("Subject"),
+        queryset=ContactSubject.objects.order_by("order", "id"),
+        empty_label=_("All subjects"),
+        required=False,
+    )
 
 
 class CustomerListFilterForm(forms.Form):
     q = forms.CharField(
         required=False,
-        label=_("Customer"),
-        widget=forms.TextInput(attrs={"placeholder": _("Name, email, phone, VAT or username")}),
+        label=_("Search customers or dogs"),
+        widget=forms.TextInput(attrs={"placeholder": _("Name, dog, email or VAT")}),
     )
     status = forms.ChoiceField(
         required=False,
@@ -104,6 +128,7 @@ class CustomerListFilterForm(forms.Form):
             ("active", _("Active")),
             ("inactive", _("Inactive")),
             ("invited", _("Invitation pending")),
+            ("sync_failed", _("TOConline synchronization failed")),
         ),
     )
 
@@ -123,8 +148,8 @@ class BookingStayFilterForm(forms.Form):
 
     q = forms.CharField(
         required=False,
-        label=_("Customer or dog"),
-        widget=forms.TextInput(attrs={"placeholder": _("Name, email, phone, VAT or dog")}),
+        label=_("Find a booking"),
+        widget=forms.TextInput(attrs={"placeholder": _("Booking no., dog or customer")}),
     )
     start_date = forms.DateField(
         required=False,
@@ -184,7 +209,17 @@ class BookingStayFilterForm(forms.Form):
         self.fields["accommodation"].queryset = available.filter(
             booking_kind=CatalogBookingKind.STAY
         )
-        self.fields["extra"].queryset = available.filter(booking_kind=CatalogBookingKind.EXTRA)
+        # Booking lines are historical and may reference an archived fiscal version.
+        booked_extras = BookingService.objects.values("catalog_item_id")
+        hotel_extras = AddOnAvailability.objects.filter(
+            target_type__workflow=CatalogWorkflow.DATE_RANGE,
+            is_active=True,
+        ).values("add_on__catalog_item_id")
+        self.fields["extra"].queryset = CatalogItem.objects.filter(
+            Q(pk__in=booked_extras)
+            | Q(pk__in=available.filter(booking_kind=CatalogBookingKind.EXTRA))
+            | Q(pk__in=available.filter(pk__in=hotel_extras)),
+        )
 
     def clean(self):
         cleaned_data = super().clean()
@@ -316,16 +351,62 @@ class SubscriptionManagementForm(forms.Form):
         (RETRY_DOCUMENTS, _("Retry missing documents")),
     )
 
-    action = forms.ChoiceField(choices=ACTION_CHOICES, label=_("Administrative action"))
+    SELECT_ACTION = _("Choose an action")
+    CHOOSE_ACTION_HELP = _("Review what the action changes before applying it.")
+    ACTION_HELP = {
+        SUSPEND: _(
+            "Once Easypay confirms, recurring charges pause and existing bookings go on hold. "
+            "The customer cannot make new bookings on this subscription."
+        ),
+        RESUME: _(
+            "Schedules the next charge. After Easypay confirms payment, access resumes "
+            "if there is no separate access block."
+        ),
+        CANCEL_AT_PERIOD_END: _(
+            "Stops automatic renewal once Easypay confirms. The customer can use any "
+            "remaining paid time if access is available. Existing bookings are kept."
+        ),
+        TERMINATE: _(
+            "You will review the affected bookings first. After Easypay confirms termination, "
+            "recurring charges and access end and future bookings are cancelled."
+        ),
+        BLOCK_ACCESS: _(
+            "Prevents new bookings and puts existing bookings on hold. "
+            "Recurring charges continue according to the subscription state."
+        ),
+        RESTORE_ACCESS: _(
+            "Removes the access block. The subscription must still allow access for "
+            "the customer to book or attend. Billing follows the subscription state."
+        ),
+        SYNCHRONIZE: _(
+            "Checks the status in Easypay and can complete a pending subscription change."
+        ),
+        RETRY_DOCUMENTS: _(
+            "Retries issuing missing receipts in TOConline for payments already confirmed."
+        ),
+    }
+
+    action = forms.ChoiceField(
+        choices=(("", SELECT_ACTION), *ACTION_CHOICES),
+        label=_("Administrative action"),
+        help_text=CHOOSE_ACTION_HELP,
+        error_messages={
+            "required": _("Choose an action for this subscription."),
+            "invalid_choice": _("This action is no longer available for this subscription."),
+        },
+    )
     reason = forms.CharField(
         max_length=500,
         label=_("Reason"),
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text=_("Required for the immutable audit trail."),
+        help_text=_("The reason is saved in the history."),
+        error_messages={"required": _("Enter a reason for this action.")},
     )
     resume_at = forms.DateTimeField(
         required=False,
         label=_("Next charge date"),
+        help_text=_("Fill this in only when resuming the subscription."),
+        error_messages={"invalid": _("Enter a valid date and time for the next charge.")},
         widget=forms.DateTimeInput(
             format="%Y-%m-%dT%H:%M",
             attrs={"type": "datetime-local"},
@@ -334,36 +415,74 @@ class SubscriptionManagementForm(forms.Form):
 
     def __init__(self, *args, entitlement=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.action_help = self.ACTION_HELP.copy()
         if entitlement is None:
             return
 
         allowed_actions = []
-        if entitlement.status in {EntitlementStatus.ACTIVE, EntitlementStatus.PAST_DUE}:
-            allowed_actions.extend((self.SUSPEND, self.CANCEL_AT_PERIOD_END, self.TERMINATE))
-        elif entitlement.status == EntitlementStatus.CANCEL_AT_PERIOD_END:
-            allowed_actions.append(self.TERMINATE)
-        elif entitlement.status == EntitlementStatus.SUSPENDED:
-            allowed_actions.extend((self.RESUME, self.CANCEL_AT_PERIOD_END, self.TERMINATE))
-        elif entitlement.status == EntitlementStatus.PENDING:
-            allowed_actions.append(self.TERMINATE)
+        pending_provider_change = hasattr(entitlement, "provider_operation")
+        if not pending_provider_change:
+            if entitlement.status in {EntitlementStatus.ACTIVE, EntitlementStatus.PAST_DUE}:
+                allowed_actions.extend((self.SUSPEND, self.CANCEL_AT_PERIOD_END, self.TERMINATE))
+            elif entitlement.status == EntitlementStatus.CANCEL_AT_PERIOD_END:
+                allowed_actions.append(self.TERMINATE)
+            elif entitlement.status == EntitlementStatus.SUSPENDED:
+                billing_action = self.SUSPEND if entitlement.resume_scheduled_at else self.RESUME
+                allowed_actions.extend((billing_action, self.CANCEL_AT_PERIOD_END, self.TERMINATE))
+            elif entitlement.status == EntitlementStatus.PENDING:
+                allowed_actions.append(self.TERMINATE)
 
         allowed_actions.append(
             self.RESTORE_ACCESS if entitlement.access_blocked_at else self.BLOCK_ACCESS
         )
-        if entitlement.provider_subscription_id:
+        if entitlement.provider_subscription_id or pending_provider_change:
             allowed_actions.append(self.SYNCHRONIZE)
         allowed_actions.append(self.RETRY_DOCUMENTS)
-        self.fields["action"].choices = [
-            choice for choice in self.ACTION_CHOICES if choice[0] in allowed_actions
+        choices = [
+            (action, label) for action, label in self.ACTION_CHOICES if action in allowed_actions
         ]
+        if self.SUSPEND in allowed_actions and entitlement.resume_scheduled_at:
+            choices = [
+                (action, _("Cancel scheduled resume") if action == self.SUSPEND else label)
+                for action, label in choices
+            ]
+            self.action_help[self.SUSPEND] = _(
+                "Cancels the scheduled charge once Easypay confirms. "
+                "Access stays suspended and existing bookings stay on hold."
+            )
+        self.fields["action"].choices = [("", self.SELECT_ACTION), *choices]
+
+    @property
+    def action_help_options(self):
+        return [
+            (action, label, self.action_help[action])
+            for action, label in self.fields["action"].choices
+            if action
+        ]
+
+    @property
+    def selected_action_help(self):
+        selected = self["action"].value()
+        return next(
+            (
+                help_text
+                for action, _label, help_text in self.action_help_options
+                if action == selected
+            ),
+            self.CHOOSE_ACTION_HELP,
+        )
+
+    @property
+    def resume_available(self):
+        return any(action == self.RESUME for action, _label in self.fields["action"].choices)
 
     def clean(self):
         cleaned_data = super().clean()
         if cleaned_data.get("action") == self.RESUME:
             resume_at = cleaned_data.get("resume_at")
-            if resume_at is None:
+            if resume_at is None and not self.has_error("resume_at"):
                 self.add_error("resume_at", _("Choose the next charge date."))
-            elif resume_at <= timezone.now():
+            elif resume_at and resume_at <= timezone.now():
                 self.add_error("resume_at", _("The next charge date must be in the future."))
         return cleaned_data
 
@@ -384,15 +503,21 @@ class SubscriptionRefundForm(forms.Form):
 
 
 class EntitlementRefundForm(SubscriptionRefundForm):
+    request_token = forms.UUIDField(widget=forms.HiddenInput)
+    review_signature = forms.RegexField(
+        r"\A[0-9a-f]{64}\Z", required=False, widget=forms.HiddenInput
+    )
     revoke_remaining_access = forms.BooleanField(
         required=False,
-        initial=True,
         label=_("Revoke remaining unused access"),
         help_text=_(
-            "Cancel open service requests and remove remaining credits "
-            "after the refund is confirmed."
+            "Cancel future session reservations and open service requests and remove "
+            "remaining credits after the refund is confirmed."
         ),
     )
+
+    def clean_reason(self):
+        return self.cleaned_data["reason"].replace("\r\n", "\n").replace("\r", "\n")
 
 
 class EntitlementAccessForm(forms.Form):
@@ -411,6 +536,7 @@ class EntitlementAccessForm(forms.Form):
 
 
 class ActivitySessionForm(forms.ModelForm):
+    edit_revision = forms.RegexField(r"\A[0-9a-f]{64}\Z", max_length=64, widget=forms.HiddenInput)
     override_operational_rules = forms.BooleanField(
         required=False,
         label=_("Override closure or trainer conflict"),
@@ -457,6 +583,8 @@ class ActivitySessionForm(forms.ModelForm):
             "notes": _("Optional information for the team. Customers do not see these notes."),
         }
         widgets = {
+            "eligible_levels": ScheduleLevelCheckboxes(attrs={"class": "ui-checkbox"}),
+            "trainers": ScheduleCheckboxes(attrs={"class": "ui-checkbox"}),
             "starts_at": forms.DateTimeInput(
                 format="%Y-%m-%dT%H:%M",
                 attrs={"type": "datetime-local"},
@@ -470,15 +598,22 @@ class ActivitySessionForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            self.fields.pop("edit_revision")
+        self.original_series_id = self.instance.source_series_id
+        self.original_trainer_ids = (
+            set(self.instance.trainers.values_list("pk", flat=True)) if self.instance.pk else set()
+        )
         scheduled_types = CatalogType.objects.filter(
             workflow__in=(CatalogWorkflow.FULL_DAY_SLOT, CatalogWorkflow.TIMED_SLOT),
             is_active=True,
         )
         self.fields["catalog_type"].queryset = scheduled_types
-        self.fields["eligible_levels"].queryset = CatalogLevel.objects.filter(
-            catalog_type__in=scheduled_types,
-            is_active=True,
-        ).select_related("catalog_type")
+        self.fields["eligible_levels"].queryset = (
+            CatalogLevel.objects.filter(catalog_type__in=scheduled_types, is_active=True)
+            .select_related("catalog_type")
+            .order_by("catalog_type__order", "catalog_type__name", "order", "name", "pk")
+        )
         self.fields["trainers"].queryset = Trainer.objects.filter(is_active=True)
         if self.instance.pk and self.instance.is_cancelled:
             for field in self.fields.values():
@@ -509,10 +644,12 @@ class ActivitySessionForm(forms.ModelForm):
                     _("Every selected level must belong to the chosen activity."),
                 )
         self._validate_existing_reservations(
+            self.instance,
             catalog_type=catalog_type,
             levels=levels,
             capacity=cleaned_data.get("capacity"),
         )
+        self._validate_series_slot(self.instance, starts_at)
         if catalog_type and catalog_type.workflow == CatalogWorkflow.TIMED_SLOT and not trainers:
             self.add_error("trainers", _("Choose at least one trainer."))
         operational_conflicts = []
@@ -523,15 +660,8 @@ class ActivitySessionForm(forms.ModelForm):
                     _("The centre is closed for this service: %(reason)s")
                     % {"reason": closed_message}
                 )
-            if trainers and trainers_have_conflict(
-                trainers,
-                starts_at,
-                ends_at,
-                exclude_session_id=self.instance.pk,
-            ):
-                operational_conflicts.append(
-                    _("One or more selected trainers already have an overlapping session.")
-                )
+            if trainer_conflict := self._trainer_conflict(trainers, starts_at, ends_at):
+                operational_conflicts.append(trainer_conflict)
         if operational_conflicts and not override:
             self.add_error(
                 "override_operational_rules",
@@ -544,12 +674,93 @@ class ActivitySessionForm(forms.ModelForm):
         cleaned_data["operational_conflicts"] = operational_conflicts
         return cleaned_data
 
-    def _validate_existing_reservations(self, *, catalog_type, levels, capacity):
+    def lock_and_check_trainers(self):
+        data = self.cleaned_data
+        trainer_ids = {trainer.pk for trainer in data["trainers"]}
+        locked_trainers = lock_session_trainers(trainer_ids | self.original_trainer_ids)
+        trainers = [trainer for trainer in locked_trainers if trainer.pk in trainer_ids]
+        conflict = self._trainer_conflict(
+            trainers, data["starts_at"], data["ends_at"], current=True
+        )
+        if not conflict:
+            return True
+        if data["override_operational_rules"]:
+            if conflict not in data["operational_conflicts"]:
+                data["operational_conflicts"].append(conflict)
+            return True
+        self.add_error(
+            "override_operational_rules",
+            _("Resolve the conflict or explicitly authorize an override."),
+        )
+        self.add_error(None, conflict)
+        return False
+
+    def validate_locked_session(self, session):
+        if session.is_cancelled:
+            self.add_error(None, _("A cancelled session cannot be changed."))
+            return False
+        data = self.cleaned_data
+        catalog_type, starts_at, ends_at = data["catalog_type"], data["starts_at"], data["ends_at"]
+        if starts_at <= timezone.now():
+            self.add_error("starts_at", _("The session must start in the future."))
+            return False
+        if session.source_series_id and session.source_series.catalog_type_id != catalog_type.pk:
+            self.add_error("catalog_type", _("The schedule rule belongs to another catalog type."))
+        self._validate_series_slot(session, starts_at)
+        self._validate_existing_reservations(
+            session,
+            catalog_type=catalog_type,
+            levels=data["eligible_levels"],
+            capacity=data["capacity"],
+        )
+        if self.errors:
+            return False
+
+        if session.starts_at.replace(second=0, microsecond=0) == starts_at:
+            starts_at = data["starts_at"] = session.starts_at
+        if session.ends_at.replace(second=0, microsecond=0) == ends_at:
+            ends_at = data["ends_at"] = session.ends_at
+        if (starts_at, ends_at) != (session.starts_at, session.ends_at):
+            if error := validate_reserved_session_move(
+                session, starts_at=starts_at, ends_at=ends_at
+            ):
+                self.add_error("starts_at", error)
+        return not self.errors
+
+    def _update_errors(self, errors):
+        if hasattr(errors, "error_dict") and "source_series" in errors.error_dict:
+            error_dict = errors.error_dict.copy()
+            error_dict.setdefault("catalog_type", []).extend(error_dict.pop("source_series"))
+            errors = forms.ValidationError(error_dict)
+        super()._update_errors(errors)
+
+    def _validate_series_slot(self, session, starts_at):
+        if (
+            session.source_series_id
+            and starts_at
+            and ActivitySession.objects.filter(
+                source_series_id=session.source_series_id, starts_at=starts_at
+            )
+            .exclude(pk=session.pk)
+            .exists()
+        ):
+            self.add_error(
+                "starts_at", _("Another session in this series already starts at that time.")
+            )
+
+    def _trainer_conflict(self, trainers, starts_at, ends_at, *, current=False):
+        if trainers and trainers_have_conflict(
+            trainers, starts_at, ends_at, exclude_session_id=self.instance.pk, current=current
+        ):
+            return _("One or more selected trainers already have an overlapping session.")
+        return None
+
+    def _validate_existing_reservations(self, session, *, catalog_type, levels, capacity):
         """Do not silently invalidate places already promised to customers."""
 
-        if not self.instance.pk:
+        if not session.pk:
             return
-        reservations = self.instance.reservations.filter(
+        reservations = session.reservations.filter(
             status__in=RESERVED_PLACE_STATUSES,
         )
         reserved_count = reservations.count()
@@ -564,7 +775,7 @@ class ActivitySessionForm(forms.ModelForm):
                 )
                 % {"count": reserved_count},
             )
-        if catalog_type and catalog_type.pk != self.instance.catalog_type_id:
+        if catalog_type and catalog_type.pk != session.catalog_type_id:
             self.add_error(
                 "catalog_type",
                 _(
@@ -597,7 +808,8 @@ class ActivitySessionCancellationForm(forms.Form):
         validators=(MinLengthValidator(5),),
         label=_("Cancellation reason"),
         help_text=_(
-            "Customers are notified and this reason remains in the operational audit history."
+            "This reason is emailed to affected customers and kept in the operational audit "
+            "history."
         ),
         widget=forms.Textarea(attrs={"class": "ui-field", "rows": 3}),
     )
@@ -654,7 +866,7 @@ class ServiceFulfilmentManagementForm(forms.Form):
         max_length=500,
         label=_("Reason"),
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text=_("Required for the immutable operational history."),
+        help_text=_("Explain the change. The reason is saved in the history."),
     )
     internal_notes = forms.CharField(
         required=False,
@@ -664,7 +876,7 @@ class ServiceFulfilmentManagementForm(forms.Form):
     override_policy = forms.BooleanField(
         required=False,
         label=_("Override closure or cancellation policy"),
-        help_text=_("Use only for an intentional management exception; the reason is recorded."),
+        help_text=_("Use only when the team has approved an exception. The reason is recorded."),
     )
 
     def __init__(self, *args, fulfilment: ServiceFulfilment, **kwargs):
@@ -700,6 +912,13 @@ class LegalDocumentForm(forms.ModelForm):
     class Meta:
         model = LegalDocument
         fields = ["doc_type", "name_pt", "name_en", "heading_pt", "heading_en", "effective_date"]
+        labels = {
+            "name_pt": _("Name in Portuguese"),
+            "name_en": _("Name in English"),
+            "heading_pt": _("Introduction in Portuguese"),
+            "heading_en": _("Introduction in English"),
+        }
+        help_texts = {"heading_pt": "", "heading_en": ""}
         widgets = {
             "effective_date": forms.DateInput(
                 format="%Y-%m-%d",
@@ -726,6 +945,8 @@ class LegalDocumentSectionForm(forms.ModelForm):
     class Meta:
         model = LegalDocumentSection
         fields = ["title_pt", "title_en", "order"]
+        labels = {"title_pt": _("Title in Portuguese"), "title_en": _("Title in English")}
+        help_texts = {"title_pt": "", "title_en": ""}
         widgets = {"order": forms.HiddenInput()}
 
 
@@ -733,6 +954,8 @@ class LegalDocumentSectionLineItemForm(forms.ModelForm):
     class Meta:
         model = LegalDocumentSectionLineItem
         fields = ["text_pt", "text_en", "order"]
+        labels = {"text_pt": _("Clause in Portuguese"), "text_en": _("Clause in English")}
+        help_texts = {"text_pt": "", "text_en": ""}
         widgets = {
             "text_pt": forms.Textarea(
                 attrs={
@@ -797,11 +1020,24 @@ def validate_https_url(url):
 
 
 class ManagedImageContentForm(LocalizedContentForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        widget = self.fields["image"].widget
+        widget.template_name = "backoffice/widgets/site_image.html"
+        widget.clear_checkbox_label = _("Remove uploaded image")
+        widget.attrs.update({"data-site-upload": "true", "accept": ".gif,.jpeg,.jpg,.png,.webp"})
+        self.fields["image"].help_text = _("Accepted formats: JPEG, PNG, GIF or WebP.")
+
     def clean(self):
         cleaned_data = super().clean()
         fallback_image = bool(self.instance.pk and self.instance.static_image_path)
         is_being_published = cleaned_data.get("is_active", True)
-        if is_being_published and not cleaned_data.get("image") and not fallback_image:
+        if (
+            is_being_published
+            and not cleaned_data.get("image")
+            and not fallback_image
+            and "image" not in self.errors
+        ):
             self.add_error("image", _("Choose an image before publishing this content."))
         return cleaned_data
 
@@ -835,8 +1071,23 @@ class SiteSettingsForm(LocalizedContentForm):
     }
     required_translations = tuple(translated_labels)
 
+    def __init__(self, *args, section_fields=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if section_fields is not None:
+            self.fields = {name: self.fields[name] for name in section_fields}
+
     class Meta:
         model = SiteSettings
+        labels = {
+            "company_name": _("Public business name"),
+            "public_email": _("Public email address"),
+            "primary_phone": _("Main phone number"),
+            "secondary_phone": _("Alternative phone number"),
+            "address_line_1": _("Street and number"),
+            "address_line_2": _("Postcode and town"),
+            "maps_embed_url": _("Google Maps embed URL"),
+            "directions_url": _("Directions link"),
+        }
         fields = (
             "company_name",
             "public_email",
@@ -935,8 +1186,17 @@ class HomeSlideForm(ManagedImageContentForm):
     }
     required_translations = ("title", "description", "image_alt")
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["kind"].choices = (
+            ("", _("Choose a carousel")),
+            *HomeSlideKind.choices,
+        )
+
     class Meta:
         model = HomeSlide
+        field_classes = {"image": FrontofficePublicImageField}
+        labels = {"kind": _("Carousel"), "cta_destination": _("Button destination")}
         fields = (
             "kind",
             "title_pt",
@@ -992,8 +1252,21 @@ class ServiceHighlightForm(LocalizedContentForm):
     }
     required_translations = tuple(translated_labels)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["icon"].choices = (
+            ("", _("Choose an icon")),
+            *ServiceHighlight.Icon.choices,
+        )
+        self.fields["catalog_type"].empty_label = _("No catalog service")
+
     class Meta:
         model = ServiceHighlight
+        labels = {
+            "icon": _("Icon"),
+            "catalog_type": _("Catalog service"),
+            "destination": _("Other website page"),
+        }
         fields = (
             "icon",
             "title_pt",
@@ -1047,6 +1320,7 @@ class TestimonialForm(ManagedImageContentForm):
 
     class Meta:
         model = Testimonial
+        field_classes = {"image": FrontofficePublicImageField}
         fields = (
             "headline_pt",
             "headline_en",
@@ -1077,6 +1351,8 @@ class TeamMemberForm(ManagedImageContentForm):
 
     class Meta:
         model = TeamMember
+        field_classes = {"image": FrontofficePublicImageField}
+        labels = {"name": _("Name")}
         fields = (
             "name",
             "role_pt",
@@ -1103,6 +1379,11 @@ class PartnerForm(LocalizedContentForm):
 
     class Meta:
         model = Partner
+        labels = {
+            "name": _("Name"),
+            "website_url": _("Website link"),
+            "symbol": _("Symbol"),
+        }
         fields = (
             "name",
             "category_pt",
@@ -1120,9 +1401,17 @@ class PartnerForm(LocalizedContentForm):
 
 
 class SocialLinkForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["platform"].choices = (
+            ("", _("Choose a social platform")),
+            *SocialLink.Platform.choices,
+        )
+
     class Meta:
         model = SocialLink
         fields = ("platform", "url", "order", "is_active")
+        labels = {"platform": _("Platform"), "url": _("Profile link")}
 
     def clean_url(self):
         return validate_https_url(self.cleaned_data["url"])

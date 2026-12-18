@@ -1,0 +1,28 @@
+{% load i18n %}
+{% if reservation.can_record_attendance or reservation.can_cancel %}
+  <div class="flex flex-wrap gap-2">
+    {% if reservation.can_record_attendance %}
+      <form method="post" action="{% url 'backoffice:activity_reservation_status' reservation.pk %}" class="flex flex-wrap gap-2">
+        {% csrf_token %}<input type="hidden" name="next" value="{{ attendance_return_url|default:return_url }}">
+        {% if not reservation.access_warning %}<button class="ui-btn ui-btn-secondary" type="submit" name="status" value="attended">{% trans "Attended" %}</button>{% endif %}
+        <button class="ui-btn ui-btn-ghost" type="submit" name="status" value="no_show">{% trans "No-show" %}</button>
+      </form>
+    {% endif %}
+    {% if reservation.can_cancel %}
+      <a class="ui-btn ui-btn-danger" href="{% url 'backoffice:activity_reservation_cancel' reservation.pk %}?next={{ cancellation_return_url|default:return_url|urlencode }}">{% trans "Cancel reservation" %}</a>
+    {% endif %}
+  </div>
+{% endif %}
+{% if reservation.can_correct_attendance %}
+  <details>
+    <summary class="w-fit cursor-pointer py-3 text-sm font-bold text-primary-800">{% trans "Correct attendance" %}</summary>
+    <form method="post" action="{% url 'backoffice:activity_reservation_status' reservation.pk %}">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ attendance_return_url|default:return_url }}">
+      {% if reservation.status == 'attended' %}
+        <button class="ui-btn ui-btn-secondary" type="submit" name="status" value="no_show">{% blocktranslate with dog=reservation.pet.name %}Mark {{ dog }} absent{% endblocktranslate %}</button>
+      {% else %}
+        <button class="ui-btn ui-btn-secondary" type="submit" name="status" value="attended">{% blocktranslate with dog=reservation.pet.name %}Mark {{ dog }} present{% endblocktranslate %}</button>
+      {% endif %}
+    </form>
+  </details>
+{% endif %}

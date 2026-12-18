@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django import forms
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -10,7 +11,10 @@ from activities.models import (
     Trainer,
     WeeklyUsageAdjustment,
 )
+from activities.services.calendar import weekly_schedule_size
+from backoffice.schedule_widgets import ScheduleCheckboxes, ScheduleLevelCheckboxes
 from catalog.models import CatalogLevel, CatalogType, CatalogWorkflow
+from olhocao.widgets import PrivateImageInput
 
 WEEKDAY_CHOICES = (
     (1, _("Monday")),
@@ -21,6 +25,37 @@ WEEKDAY_CHOICES = (
     (6, _("Saturday")),
     (7, _("Sunday")),
 )
+LONG_SCHEDULE_CONFIRMATION = _("Confirm a schedule that spans more than one year.")
+
+
+def require_long_schedule_confirmation(form, starts_on, ends_on, weekdays):
+    form.planned_sessions, form.long_schedule = weekly_schedule_size(starts_on, ends_on, weekdays)
+    if form.long_schedule and not form.cleaned_data.get("confirm_long_schedule"):
+        form.add_error(
+            "confirm_long_schedule", ValidationError(LONG_SCHEDULE_CONFIRMATION, code="required")
+        )
+        return False
+    return True
+
+
+class CalendarFilterForm(forms.Form):
+    service = forms.ModelChoiceField(
+        label=_("Service"),
+        queryset=CatalogType.objects.filter(
+            workflow__in=(CatalogWorkflow.FULL_DAY_SLOT, CatalogWorkflow.TIMED_SLOT),
+        ).order_by("order", "name"),
+        required=False,
+        empty_label=_("All services"),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["from"] = forms.DateField(
+            label=_("Starting on"),
+            required=False,
+            widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+        )
+        self.order_fields(("from", "service"))
 
 
 class TrainerForm(forms.ModelForm):
@@ -36,10 +71,11 @@ class TrainerForm(forms.ModelForm):
             "image_alt",
             "is_active",
         )
-        widgets = {"biography": forms.Textarea(attrs={"rows": 4})}
+        widgets = {"biography": forms.Textarea(attrs={"rows": 4}), "image": PrivateImageInput}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["image"].widget.initial_url = self.instance.image_url
         self.fields["user"].queryset = self.fields["user"].queryset.filter(is_staff=True)
         self.fields["user"].help_text = _(
             "Optional. Link a staff login when this trainer also uses the management area."
@@ -47,6 +83,7 @@ class TrainerForm(forms.ModelForm):
 
 
 class SessionSeriesForm(forms.ModelForm):
+    confirm_long_schedule = forms.BooleanField(label=LONG_SCHEDULE_CONFIRMATION, required=False)
     weekdays = forms.MultipleChoiceField(
         choices=WEEKDAY_CHOICES,
         widget=forms.CheckboxSelectMultiple,
@@ -85,8 +122,10 @@ class SessionSeriesForm(forms.ModelForm):
             "is_active": _("Active"),
         }
         widgets = {
-            "starts_on": forms.DateInput(attrs={"type": "date"}),
-            "ends_on": forms.DateInput(attrs={"type": "date"}),
+            "eligible_levels": ScheduleLevelCheckboxes(attrs={"class": "ui-checkbox"}),
+            "trainers": ScheduleCheckboxes(attrs={"class": "ui-checkbox"}),
+            "starts_on": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "ends_on": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "starts_at_time": forms.TimeInput(attrs={"type": "time"}),
             "ends_at_time": forms.TimeInput(attrs={"type": "time"}),
             "notes": forms.Textarea(attrs={"rows": 4}),
@@ -100,11 +139,18 @@ class SessionSeriesForm(forms.ModelForm):
         )
         self.fields["catalog_type"].queryset = scheduled_types
         self.fields["catalog_type"].empty_label = _("Select a service")
-        self.fields["eligible_levels"].queryset = CatalogLevel.objects.filter(
-            catalog_type__in=scheduled_types,
-            is_active=True,
-        ).select_related("catalog_type")
+        self.fields["eligible_levels"].queryset = (
+            CatalogLevel.objects.filter(
+                catalog_type__in=scheduled_types,
+                is_active=True,
+            )
+            .select_related("catalog_type")
+            .order_by("catalog_type__order", "catalog_type__name", "order", "name", "pk")
+        )
         self.fields["trainers"].queryset = Trainer.objects.filter(is_active=True)
+        self.fields["trainers"].help_text = _(
+            "Timed training sessions require at least one trainer."
+        )
         self.fields["eligible_levels"].help_text = _(
             "Leave empty to accept every level of the selected activity."
         )
@@ -130,7 +176,17 @@ class SessionSeriesForm(forms.ModelForm):
             )
         if catalog_type and catalog_type.workflow == CatalogWorkflow.TIMED_SLOT and not trainers:
             self.add_error("trainers", _("Timed sessions require at least one trainer."))
+        starts_on = cleaned_data.get("starts_on")
+        ends_on = cleaned_data.get("ends_on")
+        weekdays = cleaned_data.get("weekdays")
+        if cleaned_data.get("is_active") and starts_on and ends_on and weekdays:
+            require_long_schedule_confirmation(self, starts_on, ends_on, weekdays)
         return cleaned_data
+
+    def _post_clean(self):
+        # Defer model validation of individual dates until the planned range is confirmed.
+        if not self.has_error("confirm_long_schedule", "required"):
+            super()._post_clean()
 
 
 class OperationalClosureForm(forms.ModelForm):

@@ -79,9 +79,9 @@ class Command(BaseCommand):
                 issued += 1
             except Exception as exc:
                 failed += 1
-                logger.exception(
+                logger.warning(
                     "TOConline document retry failed",
-                    extra={"booking_id": booking.pk},
+                    extra={"booking_id": booking.pk, "error_type": type(exc).__name__},
                 )
                 self.stderr.write(f"Booking {booking.pk}: {type(exc).__name__}; consult the logs")
 
@@ -101,9 +101,9 @@ class Command(BaseCommand):
                 issued += 1
             except Exception as exc:
                 failed += 1
-                logger.exception(
+                logger.warning(
                     "TOConline booking refund document retry failed",
-                    extra={"booking_refund_id": refund.pk},
+                    extra={"booking_refund_id": refund.pk, "error_type": type(exc).__name__},
                 )
                 self.stderr.write(
                     f"Booking refund {refund.pk}: {type(exc).__name__}; consult the logs"

@@ -1,0 +1,8 @@
+{% load i18n %}
+{% if not customer.is_active %}
+  <span class="ui-badge ui-badge-danger">{% trans "Inactive" %}</span>
+{% elif not customer.has_usable_password %}
+  <span class="ui-badge ui-badge-warning">{% trans "Invitation pending" %}</span>
+{% else %}
+  <span class="ui-badge ui-badge-success">{% trans "Active" %}</span>
+{% endif %}

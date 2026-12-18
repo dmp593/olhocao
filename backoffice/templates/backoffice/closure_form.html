@@ -13,6 +13,7 @@
       {% include "ui/page_header.html" with kicker=_("Operations") title=_("Add closure") subtitle=_("Choose the exact period and operational services that stop accepting new reservations.") only %}
     {% endif %}
   </div>
+  {% include "backoffice/partials/operations_subnav.html" %}
 
   <form method="post" class="ui-card mx-auto mt-8 max-w-4xl">
     {% csrf_token %}

@@ -1,23 +1,27 @@
 {% extends "layouts/customer_portal.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Account settings" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Account details" %} | Olhó Cão{% endblock %}
 
 {% block portal_content %}
-  {% trans "Customer area" as kicker %}
-  {% trans "Account settings" as page_title %}
-  {% trans "Keep your contact and billing details up to date." as page_subtitle %}
-  {% include "ui/page_header.html" with kicker=kicker title=page_title subtitle=page_subtitle only %}
-  <div class="ui-card mx-auto max-w-3xl">
+<div class="customer-payment-flow mx-auto max-w-3xl">
+  {% include "ui/page_header.html" with title=_("Account details") only %}
+  <div class="ui-card">
     <form method="post" class="space-y-6">
       {% csrf_token %}
-      {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
-      <div class="grid gap-5 md:grid-cols-2">
-        {% for field in form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}
+      {% include "ui/error_summary.html" with form=form only %}
+      <div class="grid gap-4 md:grid-cols-2">
+        {% include "ui/form_field.html" with field=form.first_name only %}
+        {% include "ui/form_field.html" with field=form.last_name only %}
+        {% include "ui/form_field.html" with field=form.vat only %}
+        {% include "ui/form_field.html" with field=form.phone only %}
+        {% include "ui/form_field.html" with field=form.email only %}
+        {% include "ui/form_field.html" with field=form.username only %}
       </div>
-      {% url 'frontoffice:home' as cancel_url %}
+      {% url 'accounts:dashboard' as cancel_url %}
       {% trans "Save changes" as submit_label %}
       {% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}
     </form>
   </div>
+</div>
 {% endblock %}

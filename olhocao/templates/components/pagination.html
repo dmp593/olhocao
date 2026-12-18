@@ -13,43 +13,43 @@ Usage:
         <div>
             {% if page_obj.number != 1 %}
                 <a href="{% querystring page=1 %}" class="px-3 py-2 rounded-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">
-                    &laquo; <span class="sr-only">{% trans "First" %}</span>
+                    <span aria-hidden="true">&laquo;</span> <span class="sr-only">{% trans "First" %}</span>
                 </a>
             {% else %}
-                <span class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">
-                    &laquo; <span class="sr-only">{% trans "First" %}</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">
+                    <span aria-hidden="true">&laquo;</span> <span class="sr-only">{% trans "First" %}</span>
                 </span>
             {% endif %}
             {% if page_obj.has_previous %}
                 <a href="{% querystring page=page_obj.previous_page_number %}" class="px-3 py-2 rounded-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">
-                    &lsaquo; <span class="sr-only">{% trans "Previous" %}</span>
+                    <span aria-hidden="true">&lsaquo;</span> <span class="sr-only">{% trans "Previous" %}</span>
                 </a>
             {% else %}
-                <span class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">
-                    &lsaquo; <span class="sr-only">{% trans "Previous" %}</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">
+                    <span aria-hidden="true">&lsaquo;</span> <span class="sr-only">{% trans "Previous" %}</span>
                 </span>
             {% endif %}
         </div>
         <div class="mx-3 text-sm text-primary-600">
-            {% trans "Page" %} <span class="font-semibold">{{ page_obj.number }}</span> {% trans "of" %} {{ page_obj.paginator.num_pages }}
+            {% trans "Page" %} <span class="font-semibold" aria-current="page">{{ page_obj.number }}</span> {% trans "of" %} {{ page_obj.paginator.num_pages }}
         </div>
         <div>
             {% if page_obj.has_next %}
                 <a href="{% querystring page=page_obj.next_page_number %}" class="px-3 py-2 rounded-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">
-                    <span class="sr-only">{% trans "Next" %}</span> &rsaquo;
+                    <span class="sr-only">{% trans "Next" %}</span> <span aria-hidden="true">&rsaquo;</span>
                 </a>
             {% else %}
-                <span class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">
-                    <span class="sr-only">{% trans "Next" %}</span> &rsaquo;
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">
+                    <span class="sr-only">{% trans "Next" %}</span> <span aria-hidden="true">&rsaquo;</span>
                 </span>
             {% endif %}
             {% if page_obj.number != page_obj.paginator.num_pages %}
                 <a href="{% querystring page=page_obj.paginator.num_pages %}" class="px-3 py-2 rounded-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">
-                    <span class="sr-only">{% trans "Last" %}</span> &raquo;
+                    <span class="sr-only">{% trans "Last" %}</span> <span aria-hidden="true">&raquo;</span>
                 </a>
             {% else %}
-                <span class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">
-                    <span class="sr-only">{% trans "Last" %}</span> &raquo;
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">
+                    <span class="sr-only">{% trans "Last" %}</span> <span aria-hidden="true">&raquo;</span>
                 </span>
             {% endif %}
         </div>
@@ -60,22 +60,22 @@ Usage:
         {# First #}
         {% if page_obj.number != 1 %}
             <li>
-                <a href="{% querystring page=1 %}" class="px-3 py-2 rounded-l-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">&laquo; {% trans "First" %}</a>
+                <a href="{% querystring page=1 %}" class="px-3 py-2 rounded-l-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50"><span aria-hidden="true">&laquo;</span> {% trans "First" %}</a>
             </li>
         {% else %}
             <li>
-                <span class="px-3 py-2 rounded-l-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">&laquo; {% trans "First" %}</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-l-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed"><span aria-hidden="true">&laquo;</span> {% trans "First" %}</span>
             </li>
         {% endif %}
 
         {# Prev #}
         {% if page_obj.has_previous %}
             <li>
-                <a href="{% querystring page=page_obj.previous_page_number %}" class="px-3 py-2 border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">&lsaquo; {% trans "Previous" %}</a>
+                <a href="{% querystring page=page_obj.previous_page_number %}" class="px-3 py-2 border border-primary-200 bg-white text-primary-600 hover:bg-primary-50"><span aria-hidden="true">&lsaquo;</span> {% trans "Previous" %}</a>
             </li>
         {% else %}
             <li>
-                <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">&lsaquo; {% trans "Previous" %}</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed"><span aria-hidden="true">&lsaquo;</span> {% trans "Previous" %}</span>
             </li>
         {% endif %}
 
@@ -94,13 +94,13 @@ Usage:
             {# Left ellipsis: between page 1 and current-2 #}
             {% elif num == 2 and page_obj.number > 4 %}
                 <li>
-                    <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed select-none" aria-hidden="true">&hellip;</span>
+                    <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-600 select-none" aria-hidden="true">&hellip;</span>
                 </li>
 
             {# Right ellipsis: between current+2 and last page #}
             {% elif num == page_obj.paginator.num_pages|add:'-1' and page_obj.number < page_obj.paginator.num_pages|add:'-3' %}
                 <li>
-                    <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed select-none" aria-hidden="true">&hellip;</span>
+                    <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-600 select-none" aria-hidden="true">&hellip;</span>
                 </li>
 
             {# Window around current page: show current-2 .. current+2 #}
@@ -118,22 +118,22 @@ Usage:
         {# Next #}
         {% if page_obj.has_next %}
             <li>
-                <a href="{% querystring page=page_obj.next_page_number %}" class="px-3 py-2 border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">{% trans "Next" %} &rsaquo;</a>
+                <a href="{% querystring page=page_obj.next_page_number %}" class="px-3 py-2 border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">{% trans "Next" %} <span aria-hidden="true">&rsaquo;</span></a>
             </li>
         {% else %}
             <li>
-                <span class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">{% trans "Next" %} &rsaquo;</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">{% trans "Next" %} <span aria-hidden="true">&rsaquo;</span></span>
             </li>
         {% endif %}
 
         {# Last #}
         {% if page_obj.number != page_obj.paginator.num_pages %}
             <li>
-                <a href="{% querystring page=page_obj.paginator.num_pages %}" class="px-3 py-2 rounded-r-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">{% trans "Last" %} &raquo;</a>
+                <a href="{% querystring page=page_obj.paginator.num_pages %}" class="px-3 py-2 rounded-r-md border border-primary-200 bg-white text-primary-600 hover:bg-primary-50">{% trans "Last" %} <span aria-hidden="true">&raquo;</span></a>
             </li>
         {% else %}
             <li>
-                <span class="px-3 py-2 rounded-r-md border border-primary-200 bg-primary-50 text-primary-400 cursor-not-allowed">{% trans "Last" %} &raquo;</span>
+                <span role="link" aria-disabled="true" class="px-3 py-2 rounded-r-md border border-primary-200 bg-primary-50 text-primary-600 cursor-not-allowed">{% trans "Last" %} <span aria-hidden="true">&raquo;</span></span>
             </li>
         {% endif %}
     </ul>

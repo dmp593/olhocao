@@ -1,9 +1,10 @@
 {% load i18n %}
 <nav class="ui-portal-nav" aria-label="{% trans 'Customer area' %}">
-    <a href="{% url 'accounts:dashboard' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'accounts' and request.resolver_match.url_name == 'dashboard' %}aria-current="page"{% endif %}>{% trans "Overview" %}</a>
-    <a href="{% url 'pets:list' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'pets' %}aria-current="page"{% endif %}>{% trans "My dogs" %}</a>
-    <a href="{% url 'hotel:booking_list' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'hotel' and request.resolver_match.url_name != 'booking_stay' and request.resolver_match.url_name != 'booking_services' and request.resolver_match.url_name != 'booking_review' %}aria-current="page"{% endif %}>{% trans "Hotel bookings" %}</a>
-    <a href="{% url 'activities:portal' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'activities' and request.resolver_match.url_name != 'documents' %}aria-current="page"{% endif %}>{% trans "Daycare and training" %}</a>
-    <a href="{% url 'activities:documents' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'activities' and request.resolver_match.url_name == 'documents' %}aria-current="page"{% endif %}>{% trans "Documents" %}</a>
-    <a href="{% url 'accounts:user_change' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'accounts' and request.resolver_match.url_name != 'dashboard' %}aria-current="page"{% endif %}>{% trans "Account" %}</a>
+  {% with route=request.resolver_match.view_name namespace=request.resolver_match.namespace %}
+    <a href="{% url 'accounts:dashboard' %}" class="ui-nav-link"{% if route == 'accounts:dashboard' %} aria-current="page"{% endif %}>{% trans "Overview" %}</a>
+    <a href="{% url 'pets:list' %}" class="ui-nav-link"{% if route == 'pets:list' %} aria-current="page"{% elif namespace == 'pets' %} aria-current="location"{% endif %}>{% trans "My dogs" %}</a>
+    <a href="{% url 'hotel:booking_list' %}" class="ui-nav-link"{% if route == 'hotel:booking_list' %} aria-current="page"{% elif namespace == 'hotel' and not customer_service_section %} aria-current="location"{% endif %}>{% trans "Hotel bookings" %}</a>
+    <a href="{% url 'activities:portal' %}" class="ui-nav-link"{% if route == 'activities:portal' %} aria-current="page"{% elif namespace == 'activities' and route != 'activities:documents' and not customer_service_section %} aria-current="location"{% endif %}>{% trans "Plans and sessions" %}</a>
+    <a href="{% url 'activities:documents' %}" class="ui-nav-link"{% if route == 'activities:documents' %} aria-current="page"{% endif %}>{% trans "Documents" %}</a>
+  {% endwith %}
 </nav>

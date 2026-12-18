@@ -5,19 +5,22 @@ from django.utils.translation import gettext as _
 from activities.models import (
     SUBSCRIPTION_EXCLUSIVE_STATUSES,
     ActivityReservation,
+    EntitlementStatus,
     OfferingMode,
     ReservationStatus,
     ServiceEntitlement,
     ServiceOffering,
 )
-from catalog.models import CatalogWorkflow
+from activities.services.checkout import has_submitted_checkout
+from catalog.models import CatalogOffer, CatalogWorkflow
+from catalog.online_prices import activity_base_price_error, online_activity_prices
 
 
 class ActivityAddOnError(ValidationError):
     """A safe business validation error for an optional activity service."""
 
 
-def available_activity_add_ons(reservation):
+def available_activity_add_ons(reservation, *, require_online_price=True):
     """Return buyable one-off services configured for this reservation context.
 
     Availability is based only on stable catalog relationships. Commercial
@@ -29,6 +32,11 @@ def available_activity_add_ons(reservation):
     if level_reference:
         eligible_target |= Q(catalog_offer__add_on_availabilities__target_level_id=level_reference)
 
+    offers = CatalogOffer.objects.available().filter(
+        catalog_type__workflow=CatalogWorkflow.FLEXIBLE
+    )
+    if require_online_price:
+        offers = offers.filter(online_activity_prices())
     return (
         ServiceOffering.objects.select_related(
             "catalog_offer__catalog_item",
@@ -39,21 +47,11 @@ def available_activity_add_ons(reservation):
             eligible_target,
             mode=OfferingMode.ONE_OFF,
             is_published=True,
-            catalog_offer__is_active=True,
-            catalog_offer__catalog_type__workflow=CatalogWorkflow.FLEXIBLE,
-            catalog_offer__catalog_type__is_active=True,
-            catalog_offer__catalog_item__is_active=True,
+            catalog_offer__in=offers,
             catalog_offer__add_on_availabilities__target_type_id=(
                 reservation.session.catalog_type_id
             ),
             catalog_offer__add_on_availabilities__is_active=True,
-        )
-        .filter(
-            Q(catalog_offer__catalog_item__origin="website")
-            | Q(
-                catalog_offer__catalog_item__remote_deleted_at__isnull=True,
-                catalog_offer__catalog_item__toconline_id__isnull=False,
-            )
         )
         .distinct()
     )
@@ -72,7 +70,11 @@ def validate_activity_add_on_purchase(
         raise ActivityAddOnError(_("The activity reservation belongs to another customer."))
     if reservation.status != ReservationStatus.BOOKED:
         raise ActivityAddOnError(_("Optional services require an active activity reservation."))
-    if not available_activity_add_ons(reservation).filter(pk=offering.pk).exists():
+    if (
+        not available_activity_add_ons(reservation, require_online_price=False)
+        .filter(pk=offering.pk)
+        .exists()
+    ):
         raise ActivityAddOnError(
             _("This optional service is not available for the reserved activity.")
         )
@@ -87,6 +89,15 @@ def validate_activity_add_on_purchase(
         raise ActivityAddOnError(
             _("This optional service is already attached to the activity reservation.")
         )
+    if price_error := activity_base_price_error(offering.catalog_item):
+        existing = ServiceEntitlement.objects.filter(
+            pk=exclude_entitlement_id,
+            status=EntitlementStatus.PENDING,
+            source_activity_reservation=reservation,
+            offering=offering,
+        ).first()
+        if not has_submitted_checkout(existing):
+            raise ActivityAddOnError(price_error)
 
 
 def activity_reservation_with_purchase_context(reservation_id):

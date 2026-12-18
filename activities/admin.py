@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db.models import ImageField
 
 from activities.models import (
     ActivityPaymentEvent,
@@ -19,6 +20,7 @@ from activities.models import (
     Trainer,
     WeeklyUsageAdjustment,
 )
+from olhocao.widgets import PrivateImageInput
 
 
 class AppendOnlyAdmin(admin.ModelAdmin):
@@ -83,9 +85,19 @@ admin.site.register(ActivityPaymentEvent, AppendOnlyAdmin)
 admin.site.register(SubscriptionManagementEvent, AppendOnlyAdmin)
 admin.site.register(ActivityReservationEvent)
 admin.site.register(ActivitySessionEvent, AppendOnlyAdmin)
-admin.site.register(Trainer)
 admin.site.register(SessionSeries)
 admin.site.register(OperationalClosure)
 admin.site.register(WeeklyUsageAdjustment, AppendOnlyAdmin)
 admin.site.register(ServiceFulfilment, AppendOnlyAdmin)
 admin.site.register(ServiceFulfilmentEvent, AppendOnlyAdmin)
+
+
+@admin.register(Trainer)
+class TrainerAdmin(admin.ModelAdmin):
+    formfield_overrides = {ImageField: {"widget": PrivateImageInput}}
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if obj and "image" in form.base_fields:
+            form.base_fields["image"].widget.initial_url = obj.image_url
+        return form

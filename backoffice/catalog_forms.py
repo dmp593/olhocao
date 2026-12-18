@@ -1,15 +1,16 @@
 from django import forms
-from django.db import transaction
+from django.db import models, transaction
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
-from activities.models import EasypayFrequency, OfferingMode, ServiceOffering
+from activities.models import EasypayFrequency, OfferingMode, ServiceEntitlement, ServiceOffering
 from catalog.models import (
     CatalogLevel,
     CatalogOffer,
     CatalogType,
     CatalogWorkflow,
 )
-from catalog.services.add_ons import optional_service_offers
+from catalog.services.add_ons import optional_service_offers, reservable_targets
 from hotel.models import (
     CatalogBookingKind,
     CatalogItem,
@@ -17,6 +18,8 @@ from hotel.models import (
     CatalogItemType,
     CatalogSyncStatus,
 )
+from hotel.services.payments import MINIMUM_ONLINE_PAYMENT_EUR
+from olhocao.public_image_fields import PublicImageField
 
 VAT_RATE_CHOICES = (
     ("", _("Choose a VAT rate")),
@@ -25,6 +28,22 @@ VAT_RATE_CHOICES = (
     ("RED", _("Reduced VAT rate")),
     ("ISE", _("VAT exempt")),
 )
+MINIMUM_ACTIVITY_PRICE_ERROR = _("An activity paid separately needs a price of at least €0.50.")
+MISSING_EXEMPTION_REASON_ERROR = _(
+    "This price uses VAT exemption. Publishing requires an exemption reason in the fiscal record."
+)
+
+# Match the ranges of the unsigned integer columns in the production catalog.
+MAX_SMALL_INTEGER = 65_535
+MAX_INTEGER = 4_294_967_295
+
+
+def catalog_formfield(model_field, **kwargs):
+    if isinstance(model_field, models.PositiveSmallIntegerField):
+        kwargs["max_value"] = MAX_SMALL_INTEGER
+    elif isinstance(model_field, models.PositiveIntegerField):
+        kwargs["max_value"] = MAX_INTEGER
+    return model_field.formfield(**kwargs)
 
 
 class CatalogTypeForm(forms.ModelForm):
@@ -32,6 +51,8 @@ class CatalogTypeForm(forms.ModelForm):
 
     class Meta:
         model = CatalogType
+        field_classes = {"image": PublicImageField}
+        formfield_callback = catalog_formfield
         fields = (
             "name_pt",
             "name_en",
@@ -48,6 +69,15 @@ class CatalogTypeForm(forms.ModelForm):
             "order",
             "is_active",
         )
+        labels = {
+            "slug": _("URL identifier"),
+            "workflow": _("Operational model"),
+            "default_capacity": _("Default capacity"),
+            "default_cancellation_notice_hours": _("Default cancellation notice in hours"),
+            "closes_on_national_holidays": _("Close on national holidays"),
+            "order": _("Display order"),
+            "is_active": _("Active"),
+        }
         widgets = {
             "description_pt": forms.Textarea(attrs={"rows": 3}),
             "description_en": forms.Textarea(attrs={"rows": 3}),
@@ -61,22 +91,21 @@ class CatalogTypeForm(forms.ModelForm):
         self.fields["description_en"].label = _("Description (English)")
         self.fields["image_alt_pt"].label = _("Image description (Portuguese)")
         self.fields["image_alt_en"].label = _("Image description (English)")
+        self.fields["workflow"].choices = [
+            ("", _("Choose an operational model")),
+            *CatalogWorkflow.choices,
+        ]
         self.fields["workflow"].help_text = _(
             "This stable behavior controls nights, full days, timed sessions or a simple sale. "
             "The public name can be changed later without changing reservations."
         )
 
-    def clean(self):
-        cleaned_data = super().clean()
-        cleaned_data["name"] = cleaned_data.get("name_pt", "")
-        cleaned_data["description"] = cleaned_data.get("description_pt", "")
-        cleaned_data["image_alt"] = cleaned_data.get("image_alt_pt", "")
-        return cleaned_data
-
 
 class CatalogLevelForm(forms.ModelForm):
     class Meta:
         model = CatalogLevel
+        field_classes = {"image": PublicImageField}
+        formfield_callback = catalog_formfield
         fields = (
             "name_pt",
             "name_en",
@@ -91,14 +120,21 @@ class CatalogLevelForm(forms.ModelForm):
             "order",
             "is_active",
         )
+        labels = {
+            "slug": _("URL identifier"),
+            "capacity_override": _("Capacity for this level"),
+            "cancellation_notice_hours_override": _("Cancellation notice for this level in hours"),
+            "order": _("Display order"),
+            "is_active": _("Active"),
+        }
         widgets = {
             "description_pt": forms.Textarea(attrs={"rows": 3}),
             "description_en": forms.Textarea(attrs={"rows": 3}),
         }
 
     def __init__(self, *args, catalog_type, **kwargs):
-        self.catalog_type = catalog_type
         super().__init__(*args, **kwargs)
+        self.instance.catalog_type = catalog_type
         self.fields["name_pt"].label = _("Name (Portuguese)")
         self.fields["name_en"].label = _("Name (English)")
         self.fields["description_pt"].label = _("Description (Portuguese)")
@@ -106,19 +142,12 @@ class CatalogLevelForm(forms.ModelForm):
         self.fields["image_alt_pt"].label = _("Image description (Portuguese)")
         self.fields["image_alt_en"].label = _("Image description (English)")
 
-    def clean(self):
-        cleaned_data = super().clean()
-        cleaned_data["name"] = cleaned_data.get("name_pt", "")
-        cleaned_data["description"] = cleaned_data.get("description_pt", "")
-        cleaned_data["image_alt"] = cleaned_data.get("image_alt_pt", "")
-        return cleaned_data
-
-    def save(self, commit=True):
-        instance = super().save(commit=False)
-        instance.catalog_type = self.catalog_type
-        if commit:
-            instance.save()
-        return instance
+    def clean_slug(self):
+        slug = self.cleaned_data["slug"]
+        matching = self.instance.catalog_type.levels.filter(slug=slug)
+        if matching.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError(_("This URL identifier is already in use for this type."))
+        return slug
 
 
 class CatalogOfferForm(forms.ModelForm):
@@ -148,16 +177,19 @@ class CatalogOfferForm(forms.ModelForm):
     included_sessions = forms.IntegerField(
         required=False,
         min_value=1,
+        max_value=MAX_SMALL_INTEGER,
         label=_("Sessions included in the pack"),
     )
     sessions_per_week = forms.IntegerField(
         required=False,
         min_value=1,
+        max_value=MAX_SMALL_INTEGER,
         label=_("Uses per week"),
     )
     validity_days = forms.IntegerField(
         required=False,
         min_value=1,
+        max_value=MAX_SMALL_INTEGER,
         label=_("Pack validity in days"),
     )
     billing_frequency = forms.ChoiceField(
@@ -168,13 +200,17 @@ class CatalogOfferForm(forms.ModelForm):
     cancellation_notice_hours = forms.IntegerField(
         required=False,
         min_value=0,
+        max_value=MAX_SMALL_INTEGER,
         label=_("Cancellation notice in hours"),
     )
 
     FISCAL_FIELDS = ("toconline_type", "unit_price_eur", "tax_code")
+    activity_price_error_field = "unit_price_eur"
 
     class Meta:
         model = CatalogOffer
+        field_classes = {"image": PublicImageField}
+        formfield_callback = catalog_formfield
         fields = (
             "name_pt",
             "name_en",
@@ -189,6 +225,13 @@ class CatalogOfferForm(forms.ModelForm):
             "is_active",
             "order",
         )
+        labels = {
+            "level": _("Level"),
+            "is_standalone": _("Available as a standalone purchase"),
+            "is_public": _("Visible to customers"),
+            "is_active": _("Active"),
+            "order": _("Display order"),
+        }
         widgets = {
             "description_pt": forms.Textarea(attrs={"rows": 3}),
             "description_en": forms.Textarea(attrs={"rows": 3}),
@@ -197,9 +240,13 @@ class CatalogOfferForm(forms.ModelForm):
     def __init__(self, *args, catalog_type, **kwargs):
         self.catalog_type = catalog_type
         super().__init__(*args, **kwargs)
-        self.fields["level"].queryset = catalog_type.levels.filter(is_active=True)
+        self.instance.catalog_type = catalog_type
+        self.fields["level"].queryset = catalog_type.levels.filter(
+            Q(is_active=True) | Q(pk=self.instance.level_id)
+        )
         self.fields["level"].empty_label = _("No level")
         self.fields["name_pt"].label = _("Price or plan name (Portuguese)")
+        self.fields["name_pt"].required = True
         self.fields["name_en"].label = _("Price or plan name (English)")
         self.fields["description_pt"].label = _("Description (Portuguese)")
         self.fields["description_en"].label = _("Description (English)")
@@ -211,8 +258,15 @@ class CatalogOfferForm(forms.ModelForm):
 
         if self.instance.pk:
             item = self.instance.catalog_item
+            self.fields["fiscal_name"] = forms.CharField(
+                label=_("Fiscal name"),
+                max_length=255,
+                required=False,
+                help_text=_("Used in TOConline. Leave empty to keep the current fiscal name."),
+            )
             self.initial.update(
                 {
+                    "fiscal_name": item.name,
                     "toconline_type": item.toconline_type,
                     "unit_price_eur": item.unit_price_eur,
                     "tax_code": item.tax_code,
@@ -246,16 +300,10 @@ class CatalogOfferForm(forms.ModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        cleaned_data["name"] = cleaned_data.get("name_pt", "")
-        cleaned_data["description"] = cleaned_data.get("description_pt", "")
-        cleaned_data["image_alt"] = cleaned_data.get("image_alt_pt", "")
 
-        level = cleaned_data.get("level")
-        if level and level.catalog_type_id != self.catalog_type.pk:
-            self.add_error("level", _("The level must belong to this catalog type."))
-
-        if cleaned_data.get("is_public") and not cleaned_data.get("is_active"):
-            self.add_error("is_public", _("Only an active price or plan can be public."))
+        if cleaned_data.get("is_public"):
+            self._validate_publication(cleaned_data)
+        self._validate_sellable_terms(cleaned_data)
 
         if self.catalog_type.workflow != CatalogWorkflow.DATE_RANGE:
             if (
@@ -269,19 +317,66 @@ class CatalogOfferForm(forms.ModelForm):
             self._validate_scheduling_terms(cleaned_data)
         return cleaned_data
 
+    def _validate_publication(self, cleaned_data):
+        if not cleaned_data.get("is_active"):
+            self.add_error("is_public", _("Only an active price or plan can be public."))
+            return
+        if self.instance.pk and self.instance.is_public:
+            return
+        if not self.catalog_type.is_active:
+            self.add_error("is_public", _("Activate the catalog type before publishing."))
+        elif (level := cleaned_data.get("level")) and not level.is_active:
+            self.add_error("is_public", _("Activate the level before publishing."))
+
+    def _validate_sellable_terms(self, data):
+        price = data.get("unit_price_eur")
+        if price is None:
+            return
+        current = self.instance.catalog_item if self.instance.pk else None
+        new_fiscal_terms = current is None or any(
+            name in data and data[name] != getattr(current, name) for name in self.FISCAL_FIELDS
+        )
+        if current and data.get("fiscal_name") not in (None, "", current.name):
+            new_fiscal_terms = True
+        newly_sellable = any(
+            data.get(name) and not getattr(self.instance, name)
+            for name in ("is_public", "is_standalone", "is_active")
+        )
+        if not new_fiscal_terms and not newly_sellable:
+            return
+        if data.get("is_public") and data.get("tax_code") == "ISE":
+            self.add_error("is_public", MISSING_EXEMPTION_REASON_ERROR)
+        if (
+            price >= MINIMUM_ONLINE_PAYMENT_EUR
+            or self.catalog_type.workflow == CatalogWorkflow.DATE_RANGE
+        ):
+            return
+        activity_destinations = (
+            self.instance.pk
+            and self.instance.add_on_availabilities.filter(
+                is_active=True,
+                target_type__workflow__in=(
+                    CatalogWorkflow.FULL_DAY_SLOT,
+                    CatalogWorkflow.TIMED_SLOT,
+                ),
+            ).exists()
+        )
+        if self.catalog_type.is_scheduled or data.get("is_standalone") or activity_destinations:
+            self.add_error(self.activity_price_error_field, MINIMUM_ACTIVITY_PRICE_ERROR)
+
     def _validate_scheduling_terms(self, cleaned_data):
         mode = cleaned_data.get("sale_mode")
         if mode == OfferingMode.ONE_OFF:
             return
         if mode == OfferingMode.PACK:
-            if not cleaned_data.get("included_sessions"):
+            if "included_sessions" in cleaned_data and cleaned_data["included_sessions"] is None:
                 self.add_error("included_sessions", _("Enter the pack size."))
-            if not cleaned_data.get("validity_days"):
+            if "validity_days" in cleaned_data and cleaned_data["validity_days"] is None:
                 self.add_error("validity_days", _("Enter the pack validity."))
         elif mode == OfferingMode.SUBSCRIPTION:
-            if not cleaned_data.get("sessions_per_week"):
+            if "sessions_per_week" in cleaned_data and cleaned_data["sessions_per_week"] is None:
                 self.add_error("sessions_per_week", _("Enter the weekly allowance."))
-            if not cleaned_data.get("billing_frequency"):
+            if cleaned_data.get("billing_frequency") == "":
                 self.add_error("billing_frequency", _("Choose the billing frequency."))
         else:
             self.add_error(
@@ -295,10 +390,9 @@ class CatalogOfferForm(forms.ModelForm):
             raise ValueError("CatalogOfferForm only supports commit=True.")
 
         offer = super().save(commit=False)
-        offer.catalog_type = self.catalog_type
-        offer.name = self.cleaned_data["name_pt"]
-        offer.description = self.cleaned_data.get("description_pt", "")
-        offer.image_alt = self.cleaned_data.get("image_alt_pt", "")
+        if not offer.name_en:
+            previous_english = self.initial.get("name_en") if "name_en" not in self.data else None
+            offer.name_en = previous_english or offer.name_pt
 
         item = self._save_fiscal_projection(offer)
         offer.catalog_item = item
@@ -336,14 +430,20 @@ class CatalogOfferForm(forms.ModelForm):
             return item
 
         current = CatalogItem.objects.select_for_update().get(pk=offer.catalog_item_id)
+        fiscal_values["name"] = self.cleaned_data.get("fiscal_name") or current.name
+        fiscal_values["description"] = current.description
         fiscal_changed = any(
             getattr(current, field_name) != fiscal_values[field_name]
             for field_name in (*self.FISCAL_FIELDS, "name")
         )
-        immutable_projection = current.origin == CatalogItemOrigin.TOCONLINE or bool(
-            current.toconline_id
+        immutable_projection = (
+            current.origin == CatalogItemOrigin.TOCONLINE
+            or bool(current.toconline_id)
+            or bool(current.publication_started_at)
         )
-        if fiscal_changed and immutable_projection:
+        if fiscal_changed and (
+            immutable_projection or self._projection_has_transaction_snapshots(current)
+        ):
             successor = CatalogItem.objects.create(
                 **fiscal_values,
                 origin=CatalogItemOrigin.WEBSITE,
@@ -356,13 +456,30 @@ class CatalogOfferForm(forms.ModelForm):
             current.save(update_fields=("is_active", "is_public", "updated_at"))
             return successor
 
+        type_changed = current.toconline_type != fiscal_values["toconline_type"]
         for field_name, value in fiscal_values.items():
+            if field_name == "is_active" and current.origin == CatalogItemOrigin.TOCONLINE:
+                # Active state is owned by TOConline on imported projections.
+                continue
             setattr(current, field_name, value)
         if fiscal_changed:
             current.sync_status = CatalogSyncStatus.PENDING
             current.sync_error = ""
         current.save()
+        if type_changed:
+            self._assign_managed_item_code(current)
         return current
+
+    @staticmethod
+    def _projection_has_transaction_snapshots(item):
+        return (
+            item.booking_stays.exists()
+            or item.booking_services.exists()
+            or (
+                bool(item.item_code)
+                and ServiceEntitlement.objects.filter(item_code_snapshot=item.item_code).exists()
+            )
+        )
 
     @staticmethod
     def _assign_managed_item_code(item):
@@ -404,28 +521,38 @@ class CatalogOfferForm(forms.ModelForm):
             ),
             "is_published": self.cleaned_data["is_public"],
         }
-        offering, _ = ServiceOffering.objects.update_or_create(
-            catalog_offer=offer,
-            defaults=values,
-        )
+        offering = existing or ServiceOffering()
+        offering.catalog_offer = offer
+        for field_name, value in values.items():
+            setattr(offering, field_name, value)
         offering.full_clean()
         offering.save()
+
+
+class ManagedCatalogOfferForm(CatalogOfferForm):
+    edit_confirmation = forms.CharField(widget=forms.HiddenInput, max_length=2048)
 
 
 class OptionalServiceConfigurationForm(forms.Form):
     """Bulk editor for optional services attached to one catalog type or level."""
 
-    target = forms.ChoiceField(label=_("Service destination"))
+    target = forms.ChoiceField(
+        label=_("Service or level"),
+        error_messages={"invalid_choice": _("Choose a valid service destination.")},
+    )
     add_on_ids = forms.ModelMultipleChoiceField(
-        label=_("Associated optional services"),
+        label=_("Extras attached to the service"),
         queryset=CatalogOffer.objects.none(),
         required=False,
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        catalog_types = CatalogType.objects.prefetch_related("levels").order_by("order", "name")
-        self.fields["target"].choices = self._target_choices(catalog_types)
+        catalog_types = reservable_targets().prefetch_related("levels")
+        choices = self._target_choices(catalog_types)
+        if choices and self.initial.get("target") == "":
+            choices.insert(0, ("", _("Select a service")))
+        self.fields["target"].choices = choices
         self.fields["add_on_ids"].queryset = optional_service_offers()
         self.target_type = None
         self.target_level = None
@@ -434,9 +561,14 @@ class OptionalServiceConfigurationForm(forms.Form):
     def _target_choices(catalog_types):
         choices = []
         for catalog_type in catalog_types:
+            type_label = _("Whole service")
             type_choices = [
-                (f"type:{catalog_type.pk}", _("Every level in this type")),
-                *((f"level:{level.pk}", level.name) for level in catalog_type.levels.all()),
+                (f"type:{catalog_type.pk}", f"{catalog_type.name} · {type_label}"),
+                *(
+                    (f"level:{level.pk}", f"{catalog_type.name} · {level.name}")
+                    for level in catalog_type.levels.all()
+                    if level.is_active
+                ),
             ]
             choices.append((catalog_type.name, type_choices))
         return choices
@@ -457,12 +589,14 @@ def resolve_optional_service_target(value):
         raise forms.ValidationError(_("Choose a valid service destination.")) from exc
 
     if target_kind == "type":
-        target_type = CatalogType.objects.filter(pk=target_pk).first()
+        target_type = reservable_targets().filter(pk=target_pk).first()
         if target_type is not None:
             return target_type, None
     elif target_kind == "level":
         target_level = (
-            CatalogLevel.objects.select_related("catalog_type").filter(pk=target_pk).first()
+            CatalogLevel.objects.select_related("catalog_type")
+            .filter(pk=target_pk, catalog_type__in=reservable_targets(), is_active=True)
+            .first()
         )
         if target_level is not None:
             return target_level.catalog_type, target_level

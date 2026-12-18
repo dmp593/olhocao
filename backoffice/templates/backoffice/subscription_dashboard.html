@@ -1,51 +1,130 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Subscriptions and capacity" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Subscriptions" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% include "ui/page_header.html" with kicker=_("Operations") title=_("Subscriptions and capacity") subtitle=_("Compare contracted weekly demand with scheduled capacity and actual bookings.") only %}
-  {% include "backoffice/partials/operations_subnav.html" %}
+  <header class="management-page-heading">
+    <h1 class="ui-title">{% trans "Subscriptions" %}</h1>
+    <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:payments' %}">
+      {% include "icons/credit_card.html" with class="size-5" %}
+      {% trans "View payments" %}
+    </a>
+  </header>
 
-  <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-    {% include "ui/stat_card.html" with label=_("Active subscriptions") value=stats.active_subscriptions only %}
-    {% include "ui/stat_card.html" with label=_("Scheduled service types") value=stats.scheduled_types only %}
-    {% include "ui/stat_card.html" with label=_("Contracted visits/week") value=stats.contracted_visits only %}
-    {% include "ui/stat_card.html" with label=_("Available places") value=stats.available_places only %}
-    {% include "ui/stat_card.html" with label=_("Utilization") value=stats.utilization hint="%" only %}
-    {% include "ui/stat_card.html" with label=_("Payment attention") value=stats.payment_attention only %}
-  </div>
+  <section class="ui-card mb-6" aria-labelledby="subscription-filters-title">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 id="subscription-filters-title" class="text-xl font-bold text-primary-950">{% trans "Find subscriptions" %}</h2>
+      {% if filter_form.is_bound %}<a href="{% url 'backoffice:subscriptions' %}" class="text-sm font-bold text-primary-700 hover:underline">{% trans "Clear filters" %}</a>{% endif %}
+    </div>
+    <form method="get">
+      {% if show_capacity %}
+        <input type="hidden" name="start_date" value="{{ filter_form.start_date.value|default_if_none:'' }}">
+        <input type="hidden" name="end_date" value="{{ filter_form.end_date.value|default_if_none:'' }}">
+      {% endif %}
+      <div class="flex flex-wrap items-end gap-3">
+        <div class="min-w-0 flex-1">{% include "ui/form_field.html" with field=filter_form.q only %}</div>
+        <button class="ui-btn ui-btn-primary" type="submit">{% trans "Search" %}</button>
+      </div>
+      <details class="mt-4" {% if show_advanced_filters %}open{% endif %}>
+        <summary class="w-fit cursor-pointer py-2 font-bold text-primary-700">{% trans "More filters" %}</summary>
+        <div class="ui-filter-grid mt-3">
+          {% include "ui/form_field.html" with field=filter_form.catalog_type only %}
+          {% include "ui/form_field.html" with field=filter_form.catalog_level only %}
+          {% include "ui/form_field.html" with field=filter_form.status only %}
+          {% include "ui/form_field.html" with field=filter_form.medical_priority only %}
+        </div>
+        <button class="ui-btn ui-btn-secondary mt-4" type="submit">{% trans "Apply filters" %}</button>
+      </details>
+    </form>
+  </section>
+
+  <section aria-labelledby="subscriptions-title">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 id="subscriptions-title" class="text-2xl font-bold text-primary-950">{% trans "Search results" %}</h2>
+      <span class="text-sm text-primary-600">{% trans "Usage in the current week" %}</span>
+    </div>
+    <nav class="management-catalog-filters mb-4" aria-label="{% trans 'Subscription status' %}">
+      <a href="{% querystring status=None page=None %}"{% if not filter_form.status.value %} aria-current="true"{% endif %}>{% trans "All statuses" %}</a>
+      <a href="{% querystring status='past_due' page=None %}"{% if filter_form.status.value == 'past_due' %} aria-current="true"{% endif %}>{% trans "Payment failed" %}</a>
+      <a href="{% querystring status='suspended' page=None %}"{% if filter_form.status.value == 'suspended' %} aria-current="true"{% endif %}>{% trans "Suspended" %}</a>
+    </nav>
+    {% if subscriptions %}
+      <div class="ui-table-wrap management-operation-list">
+        <table class="ui-table management-operation-table" role="table" aria-labelledby="subscriptions-title">
+          <thead role="rowgroup"><tr role="row"><th id="subscription-customer-and-dog" role="columnheader" scope="col">{% trans "Customer and dog" %}</th><th id="subscription-activity" role="columnheader" scope="col">{% trans "Activity" %}</th><th id="subscription-plan" role="columnheader" scope="col">{% trans "Plan" %}</th><th id="subscription-weekly-use" role="columnheader" scope="col">{% trans "Weekly use" %}</th><th id="subscription-renewal" role="columnheader" scope="col">{% trans "Renewal" %}</th><th id="subscription-state" role="columnheader" scope="col">{% trans "State" %}</th><th id="subscription-actions" role="columnheader" scope="col"><span class="sr-only">{% trans "Actions" %}</span></th></tr></thead>
+          <tbody role="rowgroup" class="divide-y divide-primary-100">
+            {% for entitlement in subscriptions %}
+              <tr role="row">
+                <td role="cell" headers="subscription-customer-and-dog"><span class="management-operation-label" aria-hidden="true">{% trans "Customer and dog" %}</span><div class="management-operation-value"><a class="font-bold text-primary-950 hover:underline" href="{% url 'backoffice:user_detail' entitlement.customer.user_id %}?next={{ request.get_full_path|urlencode:'' }}">{{ entitlement.customer.user.get_full_name|default:entitlement.customer.user.username }}</a><br><span class="text-sm text-primary-600">{{ entitlement.pet.name }}</span>{% if entitlement.pet.is_medicated %}<span class="ml-1 ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}{% if entitlement.pet.is_allergic %}<span class="ml-1 ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}</div></td>
+                <td role="cell" headers="subscription-activity"><span class="management-operation-label" aria-hidden="true">{% trans "Activity" %}</span><div class="management-operation-value">{{ entitlement.catalog_type_name_snapshot }}{% if entitlement.catalog_level_name_snapshot %}<br><span class="ui-badge ui-badge-warning">{{ entitlement.catalog_level_name_snapshot }}</span>{% endif %}</div></td>
+                <td role="cell" headers="subscription-plan"><span class="management-operation-label" aria-hidden="true">{% trans "Plan" %}</span><div class="management-operation-value">{{ entitlement.item_name_snapshot }}</div></td>
+                <td role="cell" headers="subscription-weekly-use"><span class="management-operation-label" aria-hidden="true">{% trans "Weekly use" %}</span><div class="management-operation-value">
+                  <strong>{{ entitlement.weekly_usage }}/{{ entitlement.weekly_allowance }}</strong>
+                  {% if entitlement.weekly_extra_uses %}<br><span class="text-xs text-primary-600">+{{ entitlement.weekly_extra_uses }} {% trans "granted this week" %}</span>{% endif %}
+                </div></td>
+                <td role="cell" headers="subscription-renewal"><span class="management-operation-label" aria-hidden="true">{% trans "Renewal" %}</span><div class="management-operation-value">{% if entitlement.current_period_end %}{{ entitlement.current_period_end|date:"DATE_FORMAT" }}{% else %}—{% endif %}</div></td>
+                <td role="cell" headers="subscription-state">
+                  <span class="management-operation-label" aria-hidden="true">{% trans "State" %}</span>
+                  <div class="management-operation-value flex flex-wrap gap-1">
+                    <span class="ui-badge {% if entitlement.status == 'active' %}ui-badge-success{% elif entitlement.status == 'past_due' %}ui-badge-danger{% elif entitlement.status == 'suspended' or entitlement.status == 'cancel_at_period_end' %}ui-badge-warning{% else %}ui-badge-neutral{% endif %}">{{ entitlement.get_status_display }}</span>
+                    {% if entitlement.access_blocked_at %}
+                      <span class="ui-badge ui-badge-danger">{% trans "Access blocked" %}</span>
+                    {% endif %}
+                  </div>
+                </td>
+                <td role="cell" headers="subscription-actions"><span class="management-operation-label" aria-hidden="true">{% trans "Actions" %}</span><div class="management-operation-value"><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:subscription_detail' entitlement.pk %}?next={{ request.get_full_path|urlencode }}">{% trans "Manage subscription" %}</a></div></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
+    {% else %}
+      {% include "ui/empty_state.html" with title=_("No subscriptions match these filters") description=_("Try a different search or remove a filter.") %}
+    {% endif %}
+  </section>
+  <details class="ui-card mt-8" {% if show_capacity %}open{% endif %}>
+    <summary class="w-fit cursor-pointer py-2 font-bold text-primary-950">{% trans "Resource planning" %}</summary>
+    <form class="mb-6 mt-4" method="get">
+      {% if filter_form.q.value %}<input type="hidden" name="q" value="{{ filter_form.q.value }}">{% endif %}
+      {% if filter_form.catalog_type.value %}<input type="hidden" name="catalog_type" value="{{ filter_form.catalog_type.value }}">{% endif %}
+      {% if filter_form.catalog_level.value %}<input type="hidden" name="catalog_level" value="{{ filter_form.catalog_level.value }}">{% endif %}
+      {% if filter_form.status.value %}<input type="hidden" name="status" value="{{ filter_form.status.value }}">{% endif %}
+      {% if filter_form.medical_priority.value %}<input type="hidden" name="medical_priority" value="1">{% endif %}
+      <div class="ui-filter-grid">
+        {% include "ui/form_field.html" with field=filter_form.start_date only %}
+        {% include "ui/form_field.html" with field=filter_form.end_date only %}
+        <button class="ui-btn ui-btn-secondary self-end" type="submit">{% trans "Apply filters" %}</button>
+      </div>
+    </form>
+  <dl class="management-capacity-summary">
+    <div><dt>{% trans "Active subscriptions" %}</dt><dd>{{ stats.active_subscriptions }}</dd></div>
+    <div><dt>{% trans "Scheduled service types" %}</dt><dd>{{ stats.scheduled_types }}</dd></div>
+    <div><dt>{% trans "Contracted visits/week" %}</dt><dd>{{ stats.contracted_visits }}</dd></div>
+    <div><dt>{% trans "Available places" %}</dt><dd>{{ stats.available_places }}</dd></div>
+    <div><dt>{% trans "Utilization" %}</dt><dd>{{ stats.utilization }}%</dd></div>
+    <div><dt>{% trans "Payment attention" %}</dt><dd>{{ stats.payment_attention }}</dd></div>
+  </dl>
 
   <section class="ui-card mb-6" aria-labelledby="weekly-demand-title">
     <div class="mb-5">
-      <p class="ui-kicker">{% trans "Resource planning" %}</p>
       <h2 id="weekly-demand-title" class="mt-1 text-2xl font-bold text-primary-950">{% trans "Weekly demand and capacity" %}</h2>
       <p class="mt-2 text-sm text-primary-600">{% trans "Average scheduled capacity and bookings use the selected date range; contracted visits use active plan limits." %}</p>
     </div>
     <div class="grid gap-4 lg:grid-cols-2">
       {% for row in demand_rows %}
-        <article class="rounded-2xl border border-primary-100 bg-primary-50 p-5">
+        <article class="management-capacity-card rounded-2xl border border-primary-100 bg-primary-50 p-5">
           <h3 class="text-lg font-bold text-primary-950">{{ row.activity_label }}</h3>
-          <dl class="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-            <div><dt class="text-primary-500">{% trans "Active dogs" %}</dt><dd class="mt-1 text-xl font-bold">{{ row.active_dogs }}</dd></div>
-            <div><dt class="text-primary-500">{% trans "Contracted/week" %}</dt><dd class="mt-1 text-xl font-bold">{{ row.contracted_visits }}</dd></div>
-            <div><dt class="text-primary-500">{% trans "Capacity/week" %}</dt><dd class="mt-1 text-xl font-bold">{{ row.weekly_capacity }}</dd></div>
-            <div><dt class="text-primary-500">{% trans "Booked/week" %}</dt><dd class="mt-1 text-xl font-bold">{{ row.weekly_booked }}</dd></div>
+          <dl class="management-capacity-metrics">
+            <div><dt>{% trans "Active dogs" %}</dt><dd>{{ row.active_dogs }}</dd></div>
+            <div><dt>{% trans "Contracted/week" %}</dt><dd>{{ row.contracted_visits }}</dd></div>
+            <div><dt>{% trans "Capacity/week" %}</dt><dd>{{ row.weekly_capacity }}</dd></div>
+            <div><dt>{% trans "Booked/week" %}</dt><dd>{{ row.weekly_booked }}</dd></div>
           </dl>
         </article>
       {% endfor %}
     </div>
-  </section>
-
-  <section class="ui-card mb-6" aria-labelledby="subscription-filters-title">
-    <div class="mb-4 flex items-center justify-between gap-3">
-      <h2 id="subscription-filters-title" class="text-xl font-bold text-primary-950">{% trans "Filter operations" %}</h2>
-      <a href="{% url 'backoffice:subscriptions' %}" class="text-sm font-bold text-primary-700 hover:underline">{% trans "Clear filters" %}</a>
-    </div>
-    <form method="get">
-      <div class="ui-filter-grid">{% for field in filter_form %}{% include "ui/form_field.html" with field=field only %}{% endfor %}</div>
-      <div class="mt-5 flex justify-end"><button class="ui-btn ui-btn-primary" type="submit">{% trans "Apply filters" %}</button></div>
-    </form>
   </section>
 
   <section class="ui-card mb-8" aria-labelledby="capacity-title">
@@ -59,13 +138,13 @@
     {% if capacity_rows %}
       <div class="grid gap-4 lg:grid-cols-2">
         {% for row in capacity_rows %}
-          <article class="rounded-2xl border border-primary-100 bg-white p-4">
-            <div class="flex items-start justify-between gap-3">
+          <article class="management-capacity-card rounded-2xl border border-primary-100 bg-white p-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
               <div><p class="font-bold text-primary-950">{{ row.date|date:"l, d F" }}</p><p class="text-sm text-primary-600">{{ row.activity_label }}</p></div>
               <span class="ui-badge {% if row.utilization >= 90 %}ui-badge-danger{% elif row.utilization >= 70 %}ui-badge-warning{% else %}ui-badge-success{% endif %}">{{ row.utilization }}%</span>
             </div>
             <progress class="mt-4 h-3 w-full accent-accent-600" max="100" value="{{ row.utilization }}">{{ row.utilization }}%</progress>
-            <div class="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <div class="management-capacity-usage mt-3 grid grid-cols-3 gap-2 text-sm">
               <div><span class="block text-primary-500">{% trans "Booked" %}</span><strong>{{ row.booked }}</strong></div>
               <div><span class="block text-primary-500">{% trans "Available" %}</span><strong>{{ row.available }}</strong></div>
               <div><span class="block text-primary-500">{% trans "Capacity" %}</span><strong>{{ row.capacity }}</strong></div>
@@ -78,36 +157,5 @@
     {% endif %}
   </section>
 
-  <section aria-labelledby="subscriptions-title">
-    <div class="mb-4 flex items-center justify-between gap-3">
-      <h2 id="subscriptions-title" class="text-2xl font-bold text-primary-950">{% trans "Subscriptions" %}</h2>
-      <span class="text-sm text-primary-600">{% trans "Usage in the current week" %}</span>
-    </div>
-    {% if subscriptions %}
-      <div class="ui-table-wrap">
-        <table class="ui-table">
-          <thead><tr><th>{% trans "Customer and dog" %}</th><th>{% trans "Activity" %}</th><th>{% trans "Plan" %}</th><th>{% trans "Weekly use" %}</th><th>{% trans "Renewal" %}</th><th>{% trans "State" %}</th><th><span class="sr-only">{% trans "Actions" %}</span></th></tr></thead>
-          <tbody class="divide-y divide-primary-100">
-            {% for entitlement in subscriptions %}
-              <tr>
-                <td><a class="font-bold text-primary-950 hover:underline" href="{% url 'backoffice:user_detail' entitlement.customer.user_id %}">{{ entitlement.customer.user.get_full_name|default:entitlement.customer.user.username }}</a><br><span class="text-sm text-primary-600">{{ entitlement.pet.name }}</span>{% if entitlement.pet.is_medicated %}<span class="ml-1 ui-badge ui-badge-danger">{% trans "Medication" %}</span>{% endif %}{% if entitlement.pet.is_allergic %}<span class="ml-1 ui-badge ui-badge-warning">{% trans "Allergies" %}</span>{% endif %}</td>
-                <td>{{ entitlement.catalog_type_name_snapshot }}{% if entitlement.catalog_level_name_snapshot %}<br><span class="ui-badge ui-badge-warning">{{ entitlement.catalog_level_name_snapshot }}</span>{% endif %}</td>
-                <td>{{ entitlement.item_name_snapshot }}</td>
-                <td>
-                  <strong>{{ entitlement.weekly_usage }}/{{ entitlement.weekly_allowance }}</strong>
-                  {% if entitlement.weekly_extra_uses %}<br><span class="text-xs text-primary-600">+{{ entitlement.weekly_extra_uses }} {% trans "granted this week" %}</span>{% endif %}
-                </td>
-                <td>{% if entitlement.current_period_end %}{{ entitlement.current_period_end|date:"DATE_FORMAT" }}{% else %}—{% endif %}</td>
-                <td><span class="ui-badge {% if entitlement.status == 'active' %}ui-badge-success{% elif entitlement.status == 'past_due' or entitlement.access_blocked_at %}ui-badge-danger{% elif entitlement.status == 'suspended' or entitlement.status == 'cancel_at_period_end' %}ui-badge-warning{% else %}ui-badge-neutral{% endif %}">{{ entitlement.get_status_display }}</span></td>
-                <td><a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:subscription_detail' entitlement.pk %}">{% trans "Manage" %}</a></td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% include "components/pagination.html" with page_obj=page_obj paginator=paginator is_paginated=is_paginated %}
-    {% else %}
-      {% include "ui/empty_state.html" with title=_("No subscriptions match these filters") description=_("Remove a filter or choose a broader period.") %}
-    {% endif %}
-  </section>
+  </details>
 {% endblock %}

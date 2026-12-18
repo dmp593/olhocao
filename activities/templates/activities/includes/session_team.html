@@ -1,0 +1,6 @@
+{% load i18n %}
+{% if trainers %}
+  {% for trainer in trainers %}{{ trainer.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+{% else %}
+  {% trans "Team to be confirmed" %}
+{% endif %}

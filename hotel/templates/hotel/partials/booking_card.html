@@ -1,16 +1,25 @@
 {% load i18n %}
-<article class="ui-card flex min-w-0 flex-col gap-4">
+{% with arrival=booking.earliest_start_date departure=booking.latest_end_date %}
+<article class="ui-card flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]" aria-labelledby="booking-{{ booking.pk }}-title">
     <header class="flex flex-wrap items-start justify-between gap-2">
         <div>
-            <h2 class="text-xl font-bold text-primary-950">
-                <a class="hover:underline" href="{% url 'hotel:booking_detail' booking.pk %}">{% trans "Booking" %} #{{ booking.pk }}</a>
+            <h2 id="booking-{{ booking.pk }}-title" class="text-xl font-bold text-primary-950">
+                {% if booking.customer_payment and not booking.customer_payment.action_url %}
+                    {% trans "Booking" %} #{{ booking.pk }}
+                {% else %}
+                    <a class="hover:underline" href="{% url 'hotel:booking_detail' booking.pk %}">{% trans "Booking" %} #{{ booking.pk }}</a>
+                {% endif %}
             </h2>
-            {% if booking.earliest_start_date %}<p class="mt-1 text-sm text-primary-600">{{ booking.earliest_start_date|date:"SHORT_DATE_FORMAT" }} – {{ booking.latest_end_date|date:"SHORT_DATE_FORMAT" }}</p>{% endif %}
+            {% if arrival %}<p class="mt-1 text-sm text-primary-600"><time datetime="{{ arrival|date:'Y-m-d' }}">{{ arrival|date:"SHORT_DATE_FORMAT" }}</time> – <time datetime="{{ departure|date:'Y-m-d' }}">{{ departure|date:"SHORT_DATE_FORMAT" }}</time></p>{% endif %}
         </div>
         {% include "hotel/partials/booking_status.html" with booking=booking only %}
     </header>
 
-    {% if booking.status == 'pending' and booking.is_past %}
+    {% if booking.customer_payment %}
+        <p class="text-sm text-primary-700">{{ booking.customer_payment.reason }}</p>
+    {% elif booking.status == 'pending' and booking.capture_under_review %}
+        <p class="text-sm text-primary-600">{% trans "Payment under review" %}</p>
+    {% elif booking.status == 'pending' and booking.is_past %}
         <p class="text-sm text-primary-600">{% trans "Expired" %}</p>
     {% elif booking.status == 'paid' or booking.status == 'complimentary' %}
         <p class="text-sm text-primary-600">
@@ -23,23 +32,40 @@
                 <div>
                     <a href="{% url 'pets:detail' stay.pet.pk %}" class="ui-link">{{ stay.pet.name }}</a>
                     <p class="text-sm text-primary-600">{{ stay.stay_name }}</p>
+                    {% if booking.customer_payment and stay.start_date != arrival or booking.customer_payment and stay.end_date != departure %}
+                        <p class="text-sm text-primary-600"><time datetime="{{ stay.start_date|date:'Y-m-d' }}">{{ stay.start_date|date:"SHORT_DATE_FORMAT" }}</time> – <time datetime="{{ stay.end_date|date:'Y-m-d' }}">{{ stay.end_date|date:"SHORT_DATE_FORMAT" }}</time></p>
+                    {% endif %}
+                    {% if stay.has_published_media %}{% include "hotel/partials/booking_stay_photo_link.html" with stay=stay only %}{% endif %}
                 </div>
-                <span class="text-sm text-primary-600">{% blocktranslate count counter=stay.duration_days %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}</span>
+                <span class="text-sm text-primary-600">
+                    {% if booking.customer_payment %}
+                        {% blocktranslate count nights=stay.duration_days %}{{ nights }} night{% plural %}{{ nights }} nights{% endblocktranslate %}
+                    {% else %}
+                        {% blocktranslate count counter=stay.duration_days %}{{ counter }} day{% plural %}{{ counter }} days{% endblocktranslate %}
+                    {% endif %}
+                </span>
             </li>
         {% endfor %}
     </ul>
     <div class="flex flex-wrap items-baseline justify-between gap-2 border-t border-primary-200 pt-3">
         <span class="text-sm text-primary-600">{% trans "Total" %}</span>
-        <strong class="text-lg text-primary-950">{{ booking.total_price_eur|floatformat:2 }} €</strong>
+        <strong class="text-lg text-primary-950">{% if booking.prices_in_other_currency %}{% trans "Amount unavailable" %}{% else %}{{ booking.total_price_eur|floatformat:2 }} €{% endif %}</strong>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-        {% if booking.status == 'pending' and not booking.is_past %}
+        {% if booking.customer_payment %}
+            {% if booking.customer_payment.action_url %}
+                <a href="{{ booking.customer_payment.action_url }}" class="ui-btn ui-btn-primary">{{ booking.customer_payment.action_label }}<span class="sr-only"> · {% trans "Booking" %} #{{ booking.pk }}</span></a>
+            {% else %}
+                <a href="{% url 'hotel:booking_detail' booking.pk %}" class="ui-btn ui-btn-secondary">{% trans "Booking details" %}<span class="sr-only"> · {% trans "Booking" %} #{{ booking.pk }}</span></a>
+            {% endif %}
+        {% elif booking.status == 'pending' and not booking.is_past and not booking.capture_under_review and not booking.prices_in_other_currency %}
             <a href="{% url 'hotel:booking_retry' booking.pk %}" class="ui-btn ui-btn-primary">{% if request.user.is_staff %}{% trans "Send link for payment" %}{% else %}{% trans "Complete Payment" %}{% endif %}</a>
         {% else %}
             <a href="{% url 'hotel:booking_detail' booking.pk %}" class="ui-btn ui-btn-secondary">{% trans "View Details" %}</a>
         {% endif %}
         {% if booking.toconline_sale_document_id %}
-            <a href="{% url 'hotel:booking_pdf' booking.pk %}" class="ui-btn ui-btn-secondary" target="_blank" rel="noopener noreferrer">{% include "icons/pdf.html" with class="size-4" only %}{% trans "Download document" %}</a>
+            <a href="{% url 'hotel:booking_pdf' booking.pk %}" class="ui-btn ui-btn-secondary" target="_blank" rel="noopener noreferrer">{% include "icons/pdf.html" with class="size-4" only %}{% trans "View invoice-receipt" %}</a>
         {% endif %}
     </div>
 </article>
+{% endwith %}

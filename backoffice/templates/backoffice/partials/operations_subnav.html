@@ -1,9 +1,9 @@
-{% load i18n %}
-<nav class="mb-8 mt-6 flex flex-wrap gap-2" aria-label="{% trans 'Activity operations' %}">
-  <a class="ui-btn {% if request.resolver_match.url_name == 'activities_dashboard' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:activities_dashboard' %}">{% include "icons/dashboard.html" with class="size-5" %}<span>{% trans "Reservations" %}</span></a>
-  <a class="ui-btn {% if request.resolver_match.url_name == 'calendar' or request.resolver_match.url_name|slice:':17' == 'activity_session_' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:calendar' %}">{% include "icons/calendar.html" with class="size-5" %}<span>{% trans "Calendar" %}</span></a>
-  <a class="ui-btn {% if request.resolver_match.url_name|slice:':15' == 'session_series_' or request.resolver_match.url_name == 'session_series' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:session_series' %}">{% include "icons/clock.html" with class="size-5" %}<span>{% trans "Weekly schedules" %}</span></a>
-  <a class="ui-btn {% if request.resolver_match.url_name|slice:':7' == 'trainer' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:trainers' %}">{% include "icons/team.html" with class="size-5" %}<span>{% trans "Trainers" %}</span></a>
-  <a class="ui-btn {% if request.resolver_match.url_name|slice:':7' == 'closure' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:closures' %}">{% include "icons/lock_closed.html" with class="size-5" %}<span>{% trans "Closures" %}</span></a>
-  <a class="ui-btn {% if request.resolver_match.url_name|slice:':12' == 'subscription' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" href="{% url 'backoffice:subscriptions' %}">{% include "icons/credit_card.html" with class="size-5" %}<span>{% trans "Subscriptions" %}</span></a>
+{% load i18n management_navigation %}
+{% schedule_section request.resolver_match as section %}
+<nav class="management-calendar-links" aria-label="{% trans 'Schedule options' %}">
+  <a class="ui-btn {% if section == 'calendar' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" {% if section == 'calendar' %}aria-current="location"{% endif %} href="{% url 'backoffice:calendar' %}">{% trans "Calendar" %}</a>
+  <a class="ui-btn {% if section == 'reservations' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" {% if section == 'reservations' %}aria-current="location"{% endif %} href="{% url 'backoffice:activities_dashboard' %}">{% trans "Reservations" %}</a>
+  <a class="ui-btn {% if section == 'series' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" {% if section == 'series' %}aria-current="location"{% endif %} href="{% url 'backoffice:session_series' %}">{% trans "Weekly schedules" %}</a>
+  <a class="ui-btn {% if section == 'trainers' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" {% if section == 'trainers' %}aria-current="location"{% endif %} href="{% url 'backoffice:trainers' %}">{% trans "Trainers" %}</a>
+  <a class="ui-btn {% if section == 'closures' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" {% if section == 'closures' %}aria-current="location"{% endif %} href="{% url 'backoffice:closures' %}">{% trans "Closures" %}</a>
 </nav>

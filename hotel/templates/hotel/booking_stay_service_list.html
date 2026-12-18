@@ -1,18 +1,19 @@
 {% extends "layouts/booking.html" %}
 {% load static i18n %}
 
-{% block booking_content %}
-<section class="relative py-8 sm:py-12">
-  <div class="container relative z-10 mx-auto px-4">
-    {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Add services") subtitle=_("Choose an optional service for each dog and tell us whether you have a preferred date.") only %}
+{% block title %}{% trans "Add services" %} · Olhó Cão{% endblock %}
 
-    <form method="post" class="mx-auto max-w-6xl">
+{% block booking_content %}
+    {% include "ui/page_header.html" with eyebrow=_("Hotel") title=_("Extras") only %}
+
+    <form method="post">
       {% csrf_token %}
+      {{ form.intent_token }}
       {% include "ui/booking_steps.html" with current_step=2 only %}
       {% trans "The services could not be saved" as form_error_title %}
       {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
 
-      <section class="ui-card mb-8" aria-labelledby="stay-summary-title">
+      <section class="ui-card mb-5" aria-labelledby="stay-summary-title">
         <h2 id="stay-summary-title" class="flex items-center gap-2 font-serif text-2xl font-bold text-primary-950">
           {% include "icons/info.html" with class="h-6 w-6 text-accent-600" %}
           {% trans "Your booking summary" %}
@@ -29,7 +30,7 @@
             <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt class="text-primary-600">{% trans "Check-in" %}</dt><dd class="text-right font-bold">{{ start_date|date:"DATE_FORMAT" }}</dd>
               <dt class="text-primary-600">{% trans "Check-out" %}</dt><dd class="text-right font-bold">{{ end_date|date:"DATE_FORMAT" }}</dd>
-              <dt class="text-primary-600">{% trans "Duration" %}</dt><dd class="text-right font-bold">{% blocktranslate count days=duration %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</dd>
+              <dt class="text-primary-600">{% trans "Duration" %}</dt><dd class="text-right font-bold">{% blocktranslate count nights=duration %}{{ nights }} night{% plural %}{{ nights }} nights{% endblocktranslate %}</dd>
             </dl>
           </div>
         </div>
@@ -38,14 +39,14 @@
       <section class="space-y-5" aria-labelledby="available-services-title">
         <div>
           <h2 id="available-services-title" class="font-serif text-2xl font-bold text-primary-950">{% trans "Optional services" %}</h2>
-          <p class="ui-help mt-1">{% trans "A date is optional. When no date is chosen, management schedules the service at the most suitable time during the stay." %}</p>
+          {% if form.services %}<p class="ui-help mt-1">{% trans "A date is optional. When no date is chosen, management schedules the service at the most suitable time during the stay." %}</p>{% endif %}
         </div>
 
         {% for row in form.selection_rows %}
           <article class="ui-card overflow-hidden" data-service-row>
             <header class="flex flex-col gap-4 border-b border-primary-100 pb-5 sm:flex-row sm:items-center sm:justify-between">
               <div class="flex min-w-0 items-center gap-4">
-                <img src="{{ row.service.image_url }}" alt="{{ row.service.image_alt|default:row.service.name }}" loading="lazy" class="h-16 w-16 rounded-2xl object-cover">
+                {% with photo=row.service.image_url %}{% if photo %}<img src="{{ photo }}" alt="{{ row.service.image_alt|default:row.service.name }}" loading="lazy" class="h-16 w-16 rounded-2xl object-cover">{% endif %}{% endwith %}
                 <div class="min-w-0">
                   <h3 class="font-serif text-xl font-bold text-primary-950">{{ row.service.name }}</h3>
                   {% if row.service.description %}<p class="mt-1 text-sm text-primary-600">{{ row.service.description }}</p>{% endif %}
@@ -85,20 +86,20 @@
             </div>
           </article>
         {% empty %}
-          <div class="ui-card">
+          {% if request.user.is_staff %}
             {% include "ui/empty_state.html" with title=_("No optional services available") description=_("You can continue without extras. Management can enable reusable add-ons from the catalog.") only %}
-            {% if request.user.is_staff %}<div class="mt-5 text-center"><a href="{% url 'backoffice:catalog' %}" class="ui-btn ui-btn-secondary">{% trans "Open catalog" %}</a></div>{% endif %}
-          </div>
+            <div class="mt-5 text-center"><a href="{% url 'backoffice:catalog' %}" class="ui-btn ui-btn-secondary">{% trans "Open catalog" %}</a></div>
+          {% else %}
+            <p class="ui-card">{% trans "No optional services available" %}</p>
+          {% endif %}
         {% endfor %}
       </section>
 
-      <nav class="mt-8 flex flex-col-reverse justify-between gap-3 sm:flex-row" aria-label="{% trans 'Booking steps' %}">
-        <a href="{% url 'hotel:booking_stay' %}" class="ui-btn ui-btn-secondary">← {% trans "Back to stay selection" %}</a>
-        <button type="submit" class="ui-btn ui-btn-primary">{% trans "Review booking" %} →</button>
+      <nav class="mt-5 flex flex-col-reverse justify-between gap-3 sm:flex-row" aria-label="{% trans 'Booking steps' %}">
+        <button type="submit" name="action" value="back" formnovalidate class="ui-btn ui-btn-secondary"><span aria-hidden="true">←</span> {% trans "Back to stay selection" %}</button>
+        <button type="submit" class="ui-btn ui-btn-primary">{% trans "Review booking" %} <span aria-hidden="true">→</span></button>
       </nav>
     </form>
-  </div>
-</section>
 {% endblock %}
 
 {% block scripts %}<script src="{% static 'js/hotel/booking_services.js' %}"></script>{% endblock %}

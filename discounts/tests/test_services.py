@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
+from django.utils.translation import override
 
 from catalog.models import CatalogOffer, CatalogType, CatalogWorkflow
 from discounts.models import (
@@ -29,6 +30,7 @@ from hotel.tests.factories import create_account, create_catalog_item, create_pe
 
 class PromotionPricingTests(TestCase):
     def setUp(self):
+        self.enterContext(override("en"))
         self.customer = create_account()
         self.pet = create_pet(self.customer)
         self.catalog_item = create_catalog_item()
@@ -75,6 +77,27 @@ class PromotionPricingTests(TestCase):
         }
         values.update(overrides)
         return DiscountLine(**values)
+
+    def test_host_restriction_only_filters_add_on_lines(self):
+        promotion = self.promotion(
+            eligible_sale_channels=[SaleChannel.DATE_RANGE, SaleChannel.ADD_ON]
+        )
+        promotion.host_catalog_types.add(self.catalog_type)
+        eligible_extra = self.line(
+            key="bath", sale_channel=SaleChannel.ADD_ON, host_catalog_type_id=self.catalog_type.pk
+        )
+        ineligible_extra = self.line(
+            key="walk", sale_channel=SaleChannel.ADD_ON, host_catalog_type_id=None
+        )
+
+        quote = quote_promotion(
+            promotion.code,
+            customer=self.customer,
+            lines=(self.line(), eligible_extra, ineligible_extra),
+        )
+
+        self.assertEqual(quote.eligible_amount_eur, Decimal("60.00"))
+        self.assertEqual(quote.allocations, {"stay": Decimal("3.00"), "bath": Decimal("3.00")})
 
     def test_percentage_quote_is_exact_and_case_insensitive(self):
         promotion = self.promotion(value=Decimal("12.5"))
@@ -231,6 +254,7 @@ class PromotionPricingTests(TestCase):
 
 class PromotionRedemptionTests(TestCase):
     def setUp(self):
+        self.enterContext(override("en"))
         self.customer = create_account(username="redemption-customer")
         self.pet = create_pet(self.customer)
         self.catalog_item = create_catalog_item(remote_id="redemption-stay")

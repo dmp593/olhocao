@@ -13,25 +13,24 @@
     <div class="ui-card">
       <form method="post" class="space-y-6">
         {% csrf_token %}
-        {% if form.non_field_errors %}<div class="ui-alert ui-alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+        {% include "ui/error_summary.html" with form=form only %}
         <div class="grid gap-5 md:grid-cols-2">
           {% for field in form %}
             {% include "ui/form_field.html" with field=field only %}
           {% endfor %}
         </div>
-        {% url 'backoffice:user_detail' view.object.pk as cancel_url %}
         {% trans "Save changes" as submit_label %}
-        {% include "ui/form_actions.html" with cancel_url=cancel_url submit_label=submit_label only %}
+        {% include "ui/form_actions.html" with cancel_url=return_url submit_label=submit_label only %}
       </form>
     </div>
 
     <aside class="ui-card h-fit" aria-labelledby="account-access-title">
       <h2 id="account-access-title" class="font-serif text-xl font-bold text-primary-950">{% trans "Account access" %}</h2>
-      {% if view.object.is_staff %}
-        <p class="mt-2 text-sm text-primary-600">{% trans "Technical administrator passwords are managed in Django Admin." %}</p>
-      {% else %}
-        <p class="mt-2 text-sm text-primary-600">{% trans "Use the secure invitation first. Set a password manually only as an exception." %}</p>
-        <a href="{% url 'backoffice:customer_password_set' view.object.pk %}" class="ui-btn ui-btn-secondary mt-5 w-full">{% trans "Set password" %}</a>
+      {% if view.object.pk == request.user.pk %}
+        <a href="{% url 'accounts:password_change' %}" class="ui-btn ui-btn-secondary mt-4">{% trans "Change password" %}</a>
+      {% elif request.user.is_staff and not view.object.is_staff %}
+        <p class="ui-help">{% trans "Use the secure invitation first. Set a password manually only as an exception." %}</p>
+        <a href="{% url 'backoffice:customer_password_set' view.object.pk %}" class="ui-btn ui-btn-secondary mt-4">{% trans "Set password" %}</a>
       {% endif %}
     </aside>
   </div>

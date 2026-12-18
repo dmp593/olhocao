@@ -1,0 +1,13 @@
+{% load i18n %}
+<div class="management-schedule-levels">
+  {% for group, options, index in widget.optgroups %}
+    <fieldset class="min-w-0" data-schedule-level-group="{{ options.0.catalog_type_id }}">
+      <legend class="ui-label">{{ group }}</legend>
+      <div class="management-schedule-choices">
+        {% for option in options %}{% include option.template_name with widget=option only %}{% endfor %}
+      </div>
+    </fieldset>
+  {% endfor %}
+  <p class="ui-help" data-schedule-choose-service hidden>{% trans "Choose a service to see its levels." %}</p>
+  <p class="ui-help" data-schedule-no-levels{% if widget.optgroups %} hidden{% endif %}>{% trans "There are no levels to choose for this service." %}</p>
+</div>

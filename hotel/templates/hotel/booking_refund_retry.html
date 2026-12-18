@@ -1,0 +1,30 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Review refund retry" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  {% url "hotel:booking_detail" booking.pk as booking_url %}
+  {% include "ui/breadcrumb.html" with url=booking_url label=_("Back to booking") only %}
+  {% include "ui/page_header.html" with kicker=_("Financial management") title=_("Review refund retry") only %}
+
+  <form method="post" class="ui-card space-y-5">
+    {% csrf_token %}
+    {{ form.review_token }}
+    {{ form.review_token.errors }}
+    {% trans "The refund could not be requested" as form_error_title %}
+    {% include "ui/form_errors.html" with errors=form.non_field_errors title=form_error_title only %}
+    <dl class="grid gap-4 rounded-2xl bg-primary-50 p-5 sm:grid-cols-2">
+      <div><dt class="text-primary-700">{% trans "Amount to refund" %}</dt><dd class="font-bold text-primary-950">{{ refund.amount_eur|floatformat:2 }}€</dd></div>
+      <div><dt class="text-primary-700">{% trans "Original refund reference" %}</dt><dd class="break-all font-bold text-primary-950">{{ refund.refund_reference }}</dd></div>
+      <div><dt class="text-primary-700">{% trans "Provider refund ID to verify" %}</dt><dd class="break-all font-bold text-primary-950">{{ review.provider_id }}</dd></div>
+      {% if review.reference != refund.refund_reference %}
+        <div><dt class="text-primary-700">{% trans "Provider refund reference to verify" %}</dt><dd class="break-all font-bold text-primary-950">{{ review.reference }}</dd></div>
+      {% endif %}
+    </dl>
+    <p class="ui-alert ui-alert-warning">{% trans "Easypay must confirm that the previous refund failed. A new attempt uses the amount already reserved for this refund." %}</p>
+    {% include "ui/form_field.html" with field=form.reason only %}
+    {% trans "Confirm refund retry" as submit_label %}
+    {% include "ui/form_actions.html" with cancel_url=booking_url submit_label=submit_label only %}
+  </form>
+{% endblock %}

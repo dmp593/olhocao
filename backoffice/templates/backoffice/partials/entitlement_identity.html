@@ -1,0 +1,9 @@
+{% load i18n %}
+<div class="min-w-0">
+  <dt class="text-sm text-primary-600">{% trans "Customer" %}</dt>
+  <dd><a class="ui-link" href="{% url 'backoffice:user_detail' entitlement.customer.user_id %}{% if identity_origin %}?next={{ identity_origin|urlencode:'' }}{% endif %}">{{ entitlement.customer.user.get_full_name|default:entitlement.customer.user.username }}</a></dd>
+</div>
+<div class="min-w-0">
+  <dt class="text-sm text-primary-600">{% trans "Dog" %}</dt>
+  <dd><a class="ui-link" href="{% url 'pets:detail' entitlement.pet_id %}{% if identity_origin %}?next={{ identity_origin|urlencode:'' }}{% endif %}">{{ entitlement.pet.name }}</a></dd>
+</div>

@@ -2,6 +2,9 @@
   const debounceDelayMs = 250;
 
   document.querySelectorAll("[data-async-multi-select]").forEach((picker) => {
+    const fallback = picker.querySelector("[data-async-fallback]");
+    const fallbackSearch = picker.querySelector("[data-fallback-search]");
+    const enhancement = picker.querySelector("[data-async-enhancement]");
     const searchInput = picker.querySelector("[data-async-search]");
     const resultsPanel = picker.querySelector("[data-async-results-panel]");
     const resultsList = picker.querySelector("[data-async-results]");
@@ -16,6 +19,19 @@
     let debounceTimer = null;
     let requestController = null;
 
+    searchInput.id = fallbackSearch.id;
+    searchInput.value = fallbackSearch.value;
+    for (const attr of ["aria-describedby", "aria-invalid"]) {
+      if (fallbackSearch.hasAttribute(attr)) searchInput.setAttribute(attr, fallbackSearch.getAttribute(attr));
+    }
+    fallbackSearch.setAttribute("aria-label", fallbackSearch.placeholder);
+    fallbackSearch.id = `${searchInput.id}-fallback`;
+    fallback.hidden = true;
+    fallback.querySelectorAll("input, button").forEach((control) => { control.disabled = true; });
+    enhancement.hidden = false;
+    selectedList.querySelectorAll("[data-async-existing]").forEach((input) => { input.type = "hidden"; });
+    selectedList.querySelectorAll("[data-async-remove]").forEach((button) => { button.hidden = false; });
+
     const selectedIds = () =>
       new Set(
         [...selectedList.querySelectorAll("[data-async-selected-item]")].map(
@@ -24,10 +40,7 @@
       );
 
     const updateSelectedEmptyState = () => {
-      selectedEmpty.classList.toggle(
-        "hidden",
-        selectedList.querySelector("[data-async-selected-item]") !== null,
-      );
+      selectedEmpty.hidden = selectedList.querySelector("[data-async-selected-item]") !== null;
     };
 
     const addSelectedItem = (option) => {
@@ -49,6 +62,7 @@
       selectedList.append(fragment);
       updateSelectedEmptyState();
       renderResults(lastResults);
+      searchInput.focus();
     };
 
     const renderResults = (options, append = false) => {
@@ -67,8 +81,8 @@
         resultsList.append(fragment);
       });
       const hasResults = resultsList.childElementCount > 0;
-      resultsEmpty.classList.toggle("hidden", hasResults);
-      resultsPanel.classList.remove("hidden");
+      resultsEmpty.hidden = hasResults;
+      resultsPanel.hidden = false;
     };
 
     let lastResults = [];
@@ -93,7 +107,7 @@
       } catch (error) {
         if (error.name === "AbortError") return;
         status.textContent = picker.dataset.searchError;
-        resultsPanel.classList.remove("hidden");
+        resultsPanel.hidden = true;
       }
     };
 
@@ -106,17 +120,28 @@
       searchInput.focus();
     });
     searchInput.addEventListener("focus", () => {
-      if (resultsPanel.classList.contains("hidden")) fetchResults();
+      if (resultsPanel.hidden) fetchResults();
     });
     searchInput.addEventListener("input", () => {
       window.clearTimeout(debounceTimer);
+      requestController?.abort();
       debounceTimer = window.setTimeout(() => fetchResults(), debounceDelayMs);
+    });
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        window.clearTimeout(debounceTimer);
+        fetchResults();
+      } else if (event.key === "Escape") {
+        requestController?.abort();
+        resultsPanel.hidden = true;
+      }
     });
     loadMoreButton.addEventListener("click", () => {
       if (nextPage !== null) fetchResults(nextPage, true);
     });
     document.addEventListener("click", (event) => {
-      if (!picker.contains(event.target)) resultsPanel.classList.add("hidden");
+      if (!picker.contains(event.target)) resultsPanel.hidden = true;
     });
     updateSelectedEmptyState();
   });

@@ -1,0 +1,59 @@
+{% load i18n %}
+
+<dl class="activity-payment-summary mt-4 grid gap-3 rounded-2xl bg-slate-50 p-4 text-sm text-primary-900 dark:bg-slate-900">
+  <div>
+    <dt class="text-slate-600 dark:text-slate-300">{% trans "Amount" %}</dt>
+    <dd class="font-bold">{{ entitlement.total_price_eur|floatformat:2 }} {{ entitlement.currency_snapshot }}{% if entitlement.billing_frequency_snapshot %} · {{ entitlement.get_billing_frequency_snapshot_display }}{% endif %}</dd>
+  </div>
+  <div>
+    <dt class="text-slate-600 dark:text-slate-300">{% trans "Created on" %}</dt>
+    <dd class="font-bold"><time datetime="{{ entitlement.created_at|date:'c' }}">{{ entitlement.created_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+  </div>
+  {% if entitlement.paid_at %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Paid on" %}</dt>
+      <dd class="font-bold"><time datetime="{{ entitlement.paid_at|date:'c' }}">{{ entitlement.paid_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+    </div>
+  {% endif %}
+  {% if entitlement.payment_expires_at and entitlement.status == "pending" %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Checkout deadline" %}</dt>
+      <dd class="font-bold"><time datetime="{{ entitlement.payment_expires_at|date:'c' }}">{{ entitlement.payment_expires_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+    </div>
+  {% endif %}
+  {% if entitlement.current_period_end %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Access until" %}</dt>
+      <dd class="font-bold"><time datetime="{{ entitlement.current_period_end|date:'c' }}">{{ entitlement.current_period_end|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+    </div>
+  {% endif %}
+  {% if entitlement.source_activity_reservation %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Related session" %}</dt>
+      <dd class="font-bold"><time datetime="{{ entitlement.source_activity_reservation.session.starts_at|date:'c' }}">{{ entitlement.source_activity_reservation.session.starts_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+    </div>
+  {% endif %}
+  {% if entitlement.cancelled_at %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Cancellation requested on" %}</dt>
+      <dd class="font-bold"><time datetime="{{ entitlement.cancelled_at|date:'c' }}">{{ entitlement.cancelled_at|date:"SHORT_DATETIME_FORMAT" }}</time></dd>
+    </div>
+  {% endif %}
+  {% if entitlement.customer_refunded_total %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Refunded" %}</dt>
+      <dd class="font-bold">{{ entitlement.customer_refunded_total|floatformat:2 }} {{ entitlement.currency_snapshot }}</dd>
+    </div>
+  {% elif entitlement.customer_refunded_cycle_amount %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Last refunded charge" %}</dt>
+      <dd class="font-bold">{{ entitlement.customer_refunded_cycle_amount|floatformat:2 }} {{ entitlement.currency_snapshot }}</dd>
+    </div>
+  {% endif %}
+  {% if entitlement.customer_refund_pending %}
+    <div>
+      <dt class="text-slate-600 dark:text-slate-300">{% trans "Refund" %}</dt>
+      <dd class="font-bold">{% trans "Refund pending" %}</dd>
+    </div>
+  {% endif %}
+</dl>

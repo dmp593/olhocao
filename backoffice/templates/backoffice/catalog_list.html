@@ -1,16 +1,23 @@
 {% extends "layouts/backoffice.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Catalog" %} | Olhó Cão{% endblock %}
+{% block title %}{% trans "Services and prices" %} | Olhó Cão{% endblock %}
 
 {% block backoffice_content %}
-  {% url 'backoffice:catalog_type_create' as create_url %}
-  {% include "ui/page_header.html" with kicker=_("Configuration") title=_("Catalog") subtitle=_("Organize what you sell as service types, optional levels, and final prices or plans. TOConline receives the fiscal projection in the background.") action_url=create_url action_label=_("Create catalog type") only %}
-  {% include "backoffice/partials/catalog_subnav.html" %}
+  <header class="management-page-heading">
+    <div>
+      <h1 class="ui-title">{% trans "Services and prices" %}</h1>
+      <p class="ui-subtitle">{% trans "Manage prices, purchase options and what appears on the website." %}</p>
+    </div>
+    <div class="management-heading-actions">
+      <a class="ui-btn ui-btn-primary" href="{% url 'backoffice:catalog_service_create' %}">{% include "icons/plus.html" with class="size-5" %}{% trans "New service" %}</a>
+    </div>
+  </header>
+  {% include "backoffice/partials/catalog_subnav.html" with section="services" %}
 
   {% if sync_attention_count %}
     <div class="ui-alert ui-alert-danger mb-6">
-      {% blocktranslate count counter=sync_attention_count %}One fiscal projection needs attention.{% plural %}{{ counter }} fiscal projections need attention.{% endblocktranslate %}
+      {% blocktranslate count counter=sync_attention_count %}One article could not be synchronized.{% plural %}{{ counter }} articles could not be synchronized.{% endblocktranslate %}
       <a class="ml-2 font-bold underline" href="{% url 'backoffice:catalog_projections' %}">{% trans "Review synchronization" %}</a>
     </div>
   {% elif pending_sync_count %}
@@ -19,28 +26,83 @@
     </div>
   {% endif %}
 
-  {% if catalog_types %}
-    <div class="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {% for catalog_type in catalog_types %}
-        <article class="ui-card flex h-full flex-col overflow-hidden p-0">
-          {% if catalog_type.image_url %}<img class="h-44 w-full object-cover" src="{{ catalog_type.image_url }}" alt="{{ catalog_type.image_alt }}">{% endif %}
-          <div class="flex flex-1 flex-col p-6">
-            <div data-catalog-card-badges class="flex flex-wrap items-start gap-2">
-              <span class="ui-badge max-w-full shrink-0 text-left leading-5 {% if catalog_type.is_active %}ui-badge-success{% else %}ui-badge-neutral{% endif %}">{{ catalog_type.get_workflow_display }}</span>
-              <span class="ui-badge ui-badge-info shrink-0 whitespace-nowrap leading-5">{{ catalog_type.offers.all|length }} {% trans "sale options" %}</span>
+  <section class="management-catalog" aria-label="{% trans 'Services and prices' %}">
+    <div class="management-catalog-toolbar">
+      <form class="management-catalog-search" method="get" action="{% url 'backoffice:catalog' %}">
+        <label class="sr-only" for="catalog-query">{% trans "Search services or prices" %}</label>
+        <input class="ui-field" id="catalog-query" type="search" name="q" value="{{ catalog_query }}" placeholder="{% trans 'Search' %}">
+        <input type="hidden" name="visibility" value="{{ selected_visibility }}">
+        <button class="ui-btn ui-btn-secondary management-search-button" aria-label="{% trans 'Search' %}" type="submit">{% include "icons/magnifying_glass.html" with class="size-5" %}</button>
+      </form>
+      <nav class="management-catalog-filters" aria-label="{% trans 'Service visibility' %}">
+        {% for filter in visibility_filters %}
+          <a {% if filter.selected %}aria-current="true"{% endif %} href="{{ filter.url }}">{{ filter.label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+    {% if catalog_rows %}
+      <div class="management-catalog-columns management-catalog-labels" aria-hidden="true"><span>{% trans "Service" %}</span><span>{% trans "Price and purchase options" %}</span><span>{% trans "Service visibility" %}</span><span></span></div>
+      {% for row in catalog_rows %}
+        <article class="management-catalog-row" aria-labelledby="catalog-service-{{ row.service.pk }}">
+          <div class="management-catalog-columns" data-catalog-card-badges>
+            <div class="management-catalog-service">
+              {% if row.image_url %}
+                <img src="{{ row.image_url }}" alt="" width="74" height="52" {% if not forloop.first %}loading="lazy"{% endif %}>
+              {% else %}
+                <span class="management-catalog-placeholder">{% include "icons/tag.html" with class="size-6" %}</span>
+              {% endif %}
+              <div>
+                <h2 id="catalog-service-{{ row.service.pk }}"><a href="{% url 'backoffice:catalog_type_detail' row.service.pk %}">{{ row.service.name }}</a></h2>
+                <span class="ui-badge management-workflow">{{ row.workflow }}</span>
+              </div>
             </div>
-            <h2 class="mt-3 font-serif text-2xl font-bold text-primary-950">{{ catalog_type.name }}</h2>
-            <p class="mt-3 flex-1 leading-7 text-primary-600">{{ catalog_type.description|default:_('No public description yet.') }}</p>
-            <dl class="mt-5 grid grid-cols-2 gap-3 rounded-2xl bg-primary-50 p-4 text-sm">
-              <div><dt class="text-primary-600">{% trans "Levels" %}</dt><dd class="mt-1 font-bold text-primary-950">{{ catalog_type.levels.all|length }}</dd></div>
-              <div><dt class="text-primary-600">{% trans "Default capacity" %}</dt><dd class="mt-1 font-bold text-primary-950">{{ catalog_type.default_capacity|default:_('Not applicable') }}</dd></div>
-            </dl>
-            <a class="ui-btn ui-btn-secondary mt-5" href="{% url 'backoffice:catalog_type_detail' catalog_type.pk %}">{% trans "Manage structure" %}</a>
+            <div class="management-catalog-price">
+              {% if row.price is not None %}
+                <strong>{% if row.price_range %}{% trans "From" %} {% endif %}{{ row.price|floatformat:"2g" }} {% if row.currency == 'EUR' %}€{% else %}{{ row.currency }}{% endif %}</strong>
+              {% endif %}
+              <span class="ui-badge management-option-count">{% blocktranslate count count=row.offer_count %}{{ count }} sale option{% plural %}{{ count }} sale options{% endblocktranslate %}</span>
+              {% if row.matches %}
+                <ul class="management-catalog-matches">
+                  {% for match in row.matches %}
+                    <li>
+                      <span>{{ match.offer.name }}<small>{% if match.show_code %}{{ match.offer.catalog_item.item_code }} · {% endif %}{{ match.visibility }}</small></span>
+                      <strong>{{ match.offer.catalog_item.unit_price_eur|floatformat:"2g" }}&nbsp;{% if match.offer.catalog_item.currency == 'EUR' %}€{% else %}{{ match.offer.catalog_item.currency }}{% endif %}</strong>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </div>
+            <div class="management-catalog-visibility">
+              <span class="ui-badge management-visibility {% if row.is_public %}management-visibility-public{% endif %}">{{ row.visibility }}</span>
+              {% if row.service.is_active %}<small>{% trans "Active" %}</small>{% endif %}
+            </div>
+            <a class="management-row-link" href="{% url 'backoffice:catalog_type_detail' row.service.pk %}">{% trans "Open" %}<span class="sr-only"> {{ row.service.name }}</span>{% include "icons/chevron_right.html" with class="size-4" %}</a>
           </div>
         </article>
       {% endfor %}
+      <footer class="management-catalog-footer">
+        <span>{% blocktranslate count count=catalog_rows|length %}{{ count }} service{% plural %}{{ count }} services{% endblocktranslate %}</span>
+        <span>{% trans "Prices include VAT" %}</span>
+      </footer>
+    {% else %}
+      <div class="management-catalog-empty">
+        <h2>{% trans "No services to display" %}</h2>
+        <p>{% trans "Try another name or change the visibility filter." %}</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <div class="management-catalog-tools">
+    <a class="ui-link text-sm" href="{% url 'backoffice:catalog_type_create' %}">{% trans "Advanced creation" %}</a>
+  <details class="management-catalog-sync">
+    <summary>{% trans "TOConline synchronization" %}</summary>
+    <div class="management-heading-actions">
+      <a class="ui-btn ui-btn-secondary" href="{% url 'backoffice:catalog_projections' %}">{% trans "Imported articles" %}</a>
+      <form method="post" action="{% url 'backoffice:catalog_sync' %}">
+        {% csrf_token %}
+        <button class="ui-btn ui-btn-secondary" type="submit">{% trans "Synchronize now" %}</button>
+      </form>
     </div>
-  {% else %}
-    {% include "ui/empty_state.html" with title=_("The catalog is empty") description=_("Create the first catalog type, then add optional levels and the prices or plans customers can buy.") action_url=create_url action_label=_("Create catalog type") only %}
-  {% endif %}
+  </details>
+  </div>
 {% endblock %}

@@ -1,9 +1,12 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from discounts.models import (
     DiscountSource,
@@ -16,10 +19,12 @@ from discounts.services import PromotionUnavailable
 from hotel.models import (
     BookingDocumentStatus,
     BookingEventType,
+    BookingPriceAdjustment,
     BookingStatus,
     PaymentAttempt,
     PaymentStatus,
 )
+from hotel.services.bookings import BookingValidationError, reschedule_booking
 from hotel.services.payments import PaymentGatewayError
 from hotel.services.pricing import (
     BookingPriceChangeError,
@@ -31,6 +36,7 @@ from hotel.tests.factories import (
     add_booking_extra,
     create_account,
     create_booking,
+    create_catalog_item,
 )
 
 
@@ -81,6 +87,57 @@ class BookingPromotionTests(TestCase):
         self.assertEqual(redemption.status, RedemptionStatus.RESERVED)
         self.assertEqual(redemption.purchase_reference, booking_purchase_reference(self.booking))
 
+    def test_reschedule_honours_original_inclusive_promotion_nights(self):
+        original_start = self.stay.start_date
+        original_end = self.stay.end_date
+        self.promotion.service_starts_on = original_start
+        self.promotion.service_ends_on = original_end
+        self.promotion.save()
+        apply_promotion_to_booking(self.booking, "CARE10", actor=self.customer.user)
+
+        later = timedelta(days=30)
+        self.promotion.service_starts_on = original_start + later
+        self.promotion.service_ends_on = original_end + later
+        self.promotion.save()
+
+        with self.assertRaisesMessage(BookingValidationError, "original promotion period"):
+            reschedule_booking(
+                self.booking,
+                start_date=original_start + later,
+                end_date=original_end + later,
+                actor=self.customer.user,
+            )
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.start_date, original_start)
+        self.assertFalse(self.booking.events.filter(event_type=BookingEventType.RESCHEDULED))
+
+        moved = reschedule_booking(
+            self.booking,
+            start_date=original_start + timedelta(days=1),
+            end_date=original_end + timedelta(days=1),
+            actor=self.customer.user,
+        )
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.end_date, original_end + timedelta(days=1))
+        self.assertEqual(moved.total_price_eur, Decimal("45.00"))
+
+    def test_reschedule_does_not_infer_missing_historical_promotion_dates(self):
+        self.promotion.service_ends_on = self.stay.end_date
+        self.promotion.save()
+        apply_promotion_to_booking(self.booking, "CARE10", actor=self.customer.user)
+        self.booking.events.filter(event_type=BookingEventType.PRICE_ADJUSTED).delete()
+
+        later = timedelta(days=30)
+        moved = reschedule_booking(
+            self.booking,
+            start_date=self.stay.start_date + later,
+            end_date=self.stay.end_date + later,
+            actor=self.customer.user,
+        )
+
+        self.assertEqual(moved.total_price_eur, Decimal("45.00"))
+        self.assertEqual(moved.earliest_start_date, self.stay.start_date + later)
+
     def test_full_discount_confirms_without_creating_a_fake_payment(self):
         self.promotion.discount_type = DiscountType.PERCENTAGE
         self.promotion.value = Decimal("100")
@@ -127,6 +184,70 @@ class BookingStaffPriceAdjustmentTests(TestCase):
             actor=self.staff.user,
             payment_client=client,
         )
+
+    def test_staff_adjustment_uses_exact_cents_and_constraint_rejects_a_one_cent_difference(self):
+        updated = self.adjust(Decimal("39.90"))
+        change = updated.price_adjustments.get()
+        self.assertEqual(change.gross_amount_eur, Decimal("50.00"))
+        self.assertEqual(change.new_total_amount_eur, Decimal("39.90"))
+        self.assertEqual(change.discount_amount_eur, Decimal("10.10"))
+        self.assertEqual(updated.total_price_eur, Decimal("39.90"))
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BookingPriceAdjustment.objects.create(
+                booking=updated,
+                actor=self.staff.user,
+                gross_amount_eur=Decimal("50.00"),
+                previous_total_amount_eur=Decimal("39.90"),
+                new_total_amount_eur=Decimal("48.90"),
+                discount_amount_eur=Decimal("1.09"),
+                reason="Deliberately incorrect by one cent",
+            )
+
+    def test_staff_adjustment_rejects_unrepresentable_amount_without_closing_existing_link(self):
+        item = create_catalog_item(remote_id="large-single-unit", price="12600.00")
+        booking, _ = create_booking(self.customer, duration=1, stay_item=item)
+        payment = booking.payment_attempts.create(
+            merchant_reference="valid-existing-link",
+            provider_link_id="already-issued",
+            amount_eur=booking.total_price_eur,
+        )
+        client = RecordingPaymentLinkClient()
+        with self.assertRaisesMessage(BookingPriceChangeError, "settlement precision"):
+            set_booking_final_price(
+                booking,
+                final_price_eur=Decimal("12500.00"),
+                reason="Agreed staff adjustment",
+                actor=self.staff.user,
+                payment_client=client,
+            )
+        booking.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertEqual(booking.total_price_eur, Decimal("12600.00"))
+        self.assertFalse(booking.price_adjustments.exists())
+        self.assertEqual(payment.status, PaymentStatus.PENDING)
+        self.assertEqual(client.cancelled_link_ids, [])
+
+    def test_staff_cannot_confirm_a_complimentary_booking_without_a_vacancy(self):
+        catalog_type = self.stay.catalog_offer.catalog_type
+        catalog_type.default_capacity = 1
+        catalog_type.save(update_fields=("default_capacity",))
+        self.booking.__class__.objects.filter(pk=self.booking.pk).update(
+            created_at=timezone.now() - timedelta(days=5),
+        )
+        create_booking(
+            create_account(username="paid-guest"),
+            status=BookingStatus.PAID,
+            duration=2,
+            stay_item=self.stay.catalog_item,
+        )
+
+        with self.assertRaisesMessage(BookingPriceChangeError, "full"):
+            self.adjust(Decimal("0.00"))
+
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.status, BookingStatus.PENDING)
+        self.assertEqual(self.booking.total_price_eur, Decimal("50.00"))
 
     def test_staff_can_confirm_a_free_booking_with_a_reason_and_audit_history(self):
         payment = PaymentAttempt.objects.create(

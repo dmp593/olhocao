@@ -15,6 +15,29 @@ existentes.
 Um código promocional nunca é usado para esconder uma decisão manual. Um
 ajuste manual nunca altera o catálogo nem os limites de uma campanha.
 
+## Criar e gerir descontos
+
+Em **Gestão → Descontos**, pesquise pelo nome da campanha ou pelo código e use
+o filtro de estado para separar códigos ativos e inativos. A lista mostra o
+estado efetivo, os canais e as utilizações já consumidas ou reservadas.
+
+1. Em **Novo desconto**, indique o nome, o código, a percentagem ou o valor em euros.
+2. Selecione os tipos de compra elegíveis. Pode escolher serviços específicos
+   ou incluir todos os serviços dos canais selecionados.
+3. Configure a validade e os limites, se aplicáveis. Abra **Condições avançadas**
+   para limitar a utilização por nível, plano, serviço principal, cliente, cão,
+   raça, data do serviço ou subtotal elegível mínimo.
+4. Em **Rever desconto**, confirme as condições e o exemplo com artigos todos
+   elegíveis. O exemplo calcula o preço antes e depois do desconto, sem reservar
+   uma utilização. Escolha **Criar desconto** ou volte à edição.
+
+No detalhe de um código, a ativação e desativação pedem confirmação. Se
+outro colaborador entretanto guardar alterações, abra a versão atual e
+reveja as condições. Use os filtros de estado para localizar descontos
+agendados ou expirados. O histórico distingue alterações à campanha e
+utilizações. A pesquisa de clientes, cães e raças, a revisão e a gravação
+também funcionam sem JavaScript.
+
 ## Contextos comerciais estáveis
 
 As promoções selecionam fluxos internos, e não texto do nome comercial:
@@ -56,11 +79,16 @@ desconto**. Para um serviço opcional, o contexto do serviço principal é uma
 restrição separada: permite, por exemplo, descontar grooming apenas quando foi
 adicionado a Hotel. Selecionar Hotel nesse contexto não desconta o alojamento.
 
-As datas de disponibilidade do código respondem a “quando pode ser usado no
-checkout”. As datas do serviço respondem a “quando tem de acontecer o cuidado”.
-São conceitos diferentes; o segundo fica numa secção avançada e não é aceite
-em packs, subscrições ou compras avulsas sem data. O subtotal mínimo está em
-euros e considera apenas as linhas elegíveis, antes do desconto.
+As datas de disponibilidade definem quando o código pode ser usado no
+checkout. As datas do serviço ficam na secção avançada e limitam as estadias
+e os extras associados. O subtotal mínimo está em euros e considera apenas
+as linhas elegíveis, antes do desconto.
+
+O evento de aplicação do desconto na reserva guarda os limites das datas do
+serviço. Ao reagendar, o preço mantém-se e as linhas com desconto têm de
+caber no intervalo original, incluindo a última noite elegível. Nas reservas
+antigas sem esse registo, o desconto mantém-se sem aplicar retroativamente
+os limites atuais da campanha.
 
 Clientes, cães e raças usam pesquisa paginada no backoffice. O formulário só
 renderiza as seleções atuais e carrega candidatos em páginas de 20 registos,
@@ -84,7 +112,20 @@ reserved -- pagamento/cortesia confirmada --> consumed
 Uma utilização `reserved` já conta para os limites. Isto impede duas compras
 concorrentes de consumirem o último código disponível. A reserva passa a
 `consumed` apenas depois de captura confirmada ou de uma reserva de hotel
-gratuita confirmada. Uma compra cancelada antes de pagar liberta a utilização.
+gratuita confirmada.
+
+No hotel, a reconciliação liberta uma utilização vencida quando a Easypay
+confirma que todos os links ficaram encerrados sem captura, ou quando uma
+reserva antiga nunca chegou a contactar a Easypay. Se a tentativa tiver sido
+cancelada na plataforma mas continuar ativa na Easypay, o job volta a pedir o
+cancelamento e só liberta a utilização após confirmação. Multibanco pendente
+continua em verificação mesmo após a data indicada no link.
+
+Uma reserva que perdeu a utilização pode voltar a pagar com o mesmo código
+se o desconto, os artigos e o valor original continuarem válidos e houver
+utilizações disponíveis. Se as condições mudarem, a reserva é cancelada
+com o preço e o histórico originais. Uma eventual captura tardia nessas
+condições segue para reembolso sem confirmar a estadia.
 
 O registo de utilização é append-only. Libertar uma reserva não apaga a linha:
 muda o seu estado e preserva o histórico. Uma utilização consumida nunca é
@@ -101,9 +142,14 @@ alteração posterior da promoção não muda esse contrato. Para mudar o preço
 contratado, termina-se a subscrição segundo a política aplicável e cria-se uma
 nova compra; os ciclos anteriores permanecem imutáveis.
 
-O total de uma compra de atividade tem de respeitar o mínimo aceite para
-pagamento online. Uma campanha que o reduza abaixo desse limite é rejeitada com
-uma mensagem segura para contactar a equipa.
+As novas compras online de atividade exigem um preço base em EUR de pelo
+menos 0,50 €. Preços abaixo desse limite também impedem novas associações
+de extras ao ATL ou treino. Ligações emitidas, compras anteriores e
+associações existentes preservam os seus registos.
+
+O total após desconto também tem de respeitar o mínimo. Se a campanha reduzir
+o total abaixo do limite, o checkout indica que o desconto não permite
+concluir o pagamento online.
 
 ## Ajuste manual de uma reserva de hotel
 

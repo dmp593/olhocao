@@ -1,0 +1,24 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Review refund retry" %} · Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  <div class="mx-auto max-w-2xl">
+    {% include "ui/page_header.html" with title=_("Review refund retry") %}
+    <section class="ui-card mt-6">
+      <p class="ui-alert ui-alert-warning">{% trans "Review the original refund. Confirm the amount and reference before retrying." %}</p>
+      <dl class="mt-5 grid gap-4 sm:grid-cols-2">
+        <div><dt class="font-semibold">{% trans "Refund amount" %}</dt><dd>{{ refund_amount|floatformat:2 }} €</dd></div>
+        <div><dt class="font-semibold">{% trans "Reference" %}</dt><dd class="break-all">{{ refund_reference }}</dd></div>
+      </dl>
+      <form class="mt-6 flex flex-wrap justify-end gap-3" method="post" action="{{ action_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="review_signature" value="{{ review_signature }}">
+        {% if refund_id %}<input type="hidden" name="refund_id" value="{{ refund_id }}">{% endif %}
+        <a class="ui-btn ui-btn-secondary" href="{{ back_url }}">{% trans "Back" %}</a>
+        <button class="ui-btn ui-btn-danger" type="submit" name="action" value="confirm_retry">{% trans "Confirm refund retry" %}</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

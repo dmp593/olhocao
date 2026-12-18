@@ -5,47 +5,49 @@
       <img src="{% static 'olhocao_wordmark.webp' %}" width="533" height="327" alt="" class="h-14 w-auto" data-theme-logo>
     </a>
 
-    <button id="mobile-menu-button" type="button" class="ui-btn ui-btn-secondary md:hidden" aria-label="{% trans 'Open navigation menu' %}" aria-controls="public-navigation-menu" aria-expanded="false" data-responsive-menu-button="public-navigation-menu">
+    <button id="mobile-menu-button" type="button" class="ui-btn ui-btn-secondary xl:hidden" aria-label="{% trans 'Open navigation menu' %}" aria-controls="public-navigation-menu" aria-expanded="false" data-responsive-menu-button="public-navigation-menu">
       {% include "icons/bars_3.html" with class="size-5" %}
       {% trans "Menu" %}
     </button>
 
-    <div id="public-navigation-menu" class="absolute inset-x-0 top-20 max-h-[calc(100vh-5rem)] overflow-y-auto border-b border-primary-200 bg-white p-4 shadow-xl md:static md:max-h-none md:items-center md:gap-1 md:overflow-visible md:border-0 md:bg-transparent md:p-0 md:shadow-none" data-responsive-menu data-desktop-media="(min-width: 48rem)" data-open="false">
-      <div class="flex flex-col gap-1 md:flex-row md:items-center" aria-label="{% trans 'Services' %}">
-        {% if not user.is_staff %}
-          <a href="{% url 'hotel:booking_stay' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'hotel' %}aria-current="location"{% endif %}>{% trans "Hotel" %}</a>
-        {% endif %}
-        <a href="{% url 'activities:offering_list' %}" class="ui-nav-link" {% if request.resolver_match.namespace == 'activities' %}aria-current="location"{% endif %}>{% trans "Daycare and training" %}</a>
+    <div id="public-navigation-menu" class="absolute inset-x-0 top-20 max-h-[calc(100vh-5rem)] overflow-y-auto border-b border-primary-200 bg-white p-4 shadow-xl xl:static xl:max-h-none xl:items-center xl:gap-1 xl:overflow-visible xl:border-0 xl:p-0 xl:shadow-none" data-responsive-menu data-desktop-media="(min-width: 80rem)" data-open="false">
+      <div class="flex flex-col gap-1 xl:flex-row xl:items-center" aria-label="{% trans 'Services' %}">
+        {% with route=request.resolver_match.view_name namespace=request.resolver_match.namespace %}
+          <a href="{% url 'hotel:public' %}" class="ui-nav-link"{% if is_customer and route == 'hotel:public' %} aria-current="page"{% elif customer_service_section == 'hotel' or not is_customer and namespace == 'hotel' %} aria-current="location"{% endif %}>{% trans "Hotel" %}</a>
+          <a href="{% url 'activities:offering_list' %}" class="ui-nav-link"{% if is_customer and route == 'activities:offering_list' %} aria-current="page"{% elif customer_service_section == 'activities' or not is_customer and namespace == 'activities' %} aria-current="location"{% endif %}>{% trans "Daycare and training" %}</a>
+        {% endwith %}
         <a href="{% url 'frontoffice:pricing' %}" class="ui-nav-link" {% if request.resolver_match.url_name == 'pricing' %}aria-current="location"{% endif %}>{% trans "Prices" %}</a>
         <a href="{% url 'frontoffice:about_us' %}" class="ui-nav-link" {% if request.resolver_match.url_name == 'about_us' %}aria-current="location"{% endif %}>{% trans "About us" %}</a>
         <a href="{% url 'frontoffice:contact_us' %}" class="ui-nav-link" {% if request.resolver_match.url_name == 'contact_us' %}aria-current="location"{% endif %}>{% trans "Contact" %}</a>
       </div>
 
-      <div class="mt-3 flex flex-col gap-1 border-t border-primary-100 pt-3 md:ml-2 md:mt-0 md:flex-row md:items-center md:border-0 md:pt-0">
+      <div class="mt-3 flex flex-col gap-1 border-t border-primary-100 pt-3 xl:ml-2 xl:mt-0 xl:flex-row xl:items-center xl:border-0 xl:pt-0" data-navigation-actions>
         {% include "components/language_switcher.html" with compact=True %}
-        {% include "components/theme_switcher.html" with desktop_breakpoint="md" %}
+        {% include "components/theme_switcher.html" with desktop_breakpoint="xl" %}
         {% if user.is_authenticated %}
-          <details class="relative" data-dropdown>
+          <details class="relative" data-dropdown data-account-menu>
             <summary class="ui-nav-link cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
               {% include "icons/user.html" with class="size-5" %}
               <span class="max-w-32 truncate">{{ user.first_name|default:user.username }}</span>
               {% include "icons/chevron_down.html" with class="size-4" %}
             </summary>
-            <div class="ui-menu-panel mt-2 w-full md:absolute md:right-0 md:w-72">
+            <div class="ui-menu-panel mt-2 w-full xl:absolute xl:right-0 xl:w-72">
               {% if user.is_staff %}
-                <a class="ui-nav-link w-full justify-start" href="{% url 'backoffice:dashboard' %}">{% include "icons/dashboard.html" with class="size-4" %}{% trans "Open management" %}</a>
+                <a class="ui-nav-link w-full justify-start" href="{% url 'backoffice:overview' %}">{% include "icons/dashboard.html" with class="size-4" %}{% trans "Open management" %}</a>
                 {% if user.is_superuser %}<a class="ui-nav-link w-full justify-start" href="{% url 'admin:index' %}">{% include "icons/admin_panel.html" with class="size-4" %}{% trans "Django administration" %}</a>{% endif %}
               {% else %}
                 <a class="ui-nav-link w-full justify-start" href="{% url 'accounts:dashboard' %}">{% include "icons/dashboard.html" with class="size-4" %}{% trans "Customer area" %}</a>
                 <a class="ui-nav-link w-full justify-start" href="{% url 'pets:list' %}">{% include "icons/paw.html" with class="size-4" %}{% trans "My dogs" %}</a>
                 <a class="ui-nav-link w-full justify-start" href="{% url 'hotel:booking_list' %}">{% include "icons/pet_hotel.html" with class="size-4" %}{% trans "Hotel bookings" %}</a>
-                <a class="ui-nav-link w-full justify-start" href="{% url 'activities:portal' %}">{% include "icons/dog_running.html" with class="size-4" %}{% trans "Daycare and training" %}</a>
+                <a class="ui-nav-link w-full justify-start" href="{% url 'activities:portal' %}">{% include "icons/dog_running.html" with class="size-4" %}{% trans "Plans and sessions" %}</a>
                 <a class="ui-nav-link w-full justify-start" href="{% url 'activities:documents' %}">{% include "icons/document.html" with class="size-4" %}{% trans "Documents" %}</a>
               {% endif %}
-              <div class="ui-menu-divider">
-                <a class="ui-nav-link w-full justify-start" href="{% url 'accounts:user_change' %}">{% include "icons/adjustments_horizontal.html" with class="size-4" %}{% trans "Account details" %}</a>
-                <a class="ui-nav-link w-full justify-start" href="{% url 'accounts:password_change' %}">{% include "icons/key.html" with class="size-4" %}{% trans "Password and security" %}</a>
-              </div>
+              {% with route=request.resolver_match.view_name %}
+                <div class="ui-menu-divider">
+                  <a class="ui-nav-link w-full justify-start" href="{% url 'accounts:user_change' %}"{% if route == 'accounts:user_change' %} aria-current="page"{% elif route == 'accounts:user_change_done' %} aria-current="location"{% endif %}>{% include "icons/adjustments_horizontal.html" with class="size-4" %}{% trans "Account details" %}</a>
+                  <a class="ui-nav-link w-full justify-start" href="{% url 'accounts:password_change' %}"{% if route == 'accounts:password_change' %} aria-current="page"{% elif route == 'accounts:password_change_done' %} aria-current="location"{% endif %}>{% include "icons/key.html" with class="size-4" %}{% trans "Password and security" %}</a>
+                </div>
+              {% endwith %}
               <form class="ui-menu-divider" action="{% url 'accounts:logout' %}" method="post">
                 {% csrf_token %}
                 <button class="ui-nav-link w-full justify-start" type="submit">{% include "icons/logout.html" with class="size-4" %}{% trans "Sign out" %}</button>

@@ -5,16 +5,23 @@ from django.utils import timezone
 
 from activities.models import OfferingMode
 from catalog.models import (
+    EXTRA_CATALOG_SLUG,
     AddOnAvailability,
     CatalogLevel,
     CatalogOffer,
     CatalogType,
     CatalogWorkflow,
 )
+from catalog.online_prices import activity_add_on_price_error
+from hotel.models import CatalogItem
 
 
 class InvalidOptionalServiceConfiguration(ValueError):
     """Raised when an optional-service assignment is outside its catalog scope."""
+
+
+class OptionalServiceSelectionChanged(InvalidOptionalServiceConfiguration):
+    """The active configuration differs from the one shown to the editor."""
 
 
 @dataclass(frozen=True)
@@ -41,6 +48,21 @@ def optional_service_offers():
     )
 
 
+def reservable_targets():
+    return (
+        CatalogType.objects.filter(
+            is_active=True,
+            workflow__in=(
+                CatalogWorkflow.DATE_RANGE,
+                CatalogWorkflow.FULL_DAY_SLOT,
+                CatalogWorkflow.TIMED_SLOT,
+            ),
+        )
+        .exclude(slug=EXTRA_CATALOG_SLUG)
+        .order_by("order", "name", "pk")
+    )
+
+
 @transaction.atomic
 def replace_optional_services(
     *,
@@ -48,10 +70,14 @@ def replace_optional_services(
     target_level: CatalogLevel | None,
     optional_service_ids: list[int],
     actor,
+    baseline_ids: set[int] | None = None,
+    baseline_inherited_ids: set[int] | None = None,
 ) -> OptionalServiceConfigurationResult:
     """Replace direct assignments for one target without deleting configuration history."""
 
-    locked_type = CatalogType.objects.select_for_update().get(pk=target_type.pk)
+    locked_type = reservable_targets().select_for_update().filter(pk=target_type.pk).first()
+    if locked_type is None:
+        raise InvalidOptionalServiceConfiguration("The selected target no longer accepts extras.")
     locked_level = None
     if target_level is not None:
         locked_level = (
@@ -59,6 +85,7 @@ def replace_optional_services(
             .filter(
                 pk=target_level.pk,
                 catalog_type=locked_type,
+                is_active=True,
             )
             .first()
         )
@@ -82,6 +109,7 @@ def replace_optional_services(
             "One or more selected offers are not optional one-off services."
         )
 
+    inherited_ids = set()
     if locked_level is not None:
         inherited_ids = set(
             AddOnAvailability.objects.filter(
@@ -90,10 +118,6 @@ def replace_optional_services(
                 is_active=True,
             ).values_list("add_on_id", flat=True)
         )
-        if requested_ids & inherited_ids:
-            raise InvalidOptionalServiceConfiguration(
-                "An inherited service must be managed at catalog-type level."
-            )
 
     direct_assignments = list(
         AddOnAvailability.objects.select_for_update().filter(
@@ -101,7 +125,28 @@ def replace_optional_services(
             target_level=locked_level,
         )
     )
+    active_ids = {assignment.add_on_id for assignment in direct_assignments if assignment.is_active}
+    if (baseline_ids is not None and active_ids != baseline_ids) or (
+        baseline_inherited_ids is not None and inherited_ids != baseline_inherited_ids
+    ):
+        raise OptionalServiceSelectionChanged("The selected target has changed.")
+    if requested_ids & inherited_ids:
+        raise InvalidOptionalServiceConfiguration(
+            "An inherited service must be managed at catalog-type level."
+        )
+
     assignments_by_offer = {assignment.add_on_id: assignment for assignment in direct_assignments}
+    if locked_type.is_scheduled:
+        new_ids = requested_ids - active_ids
+        prices = (
+            CatalogItem.objects.select_for_update()
+            .filter(catalog_offer__pk__in=new_ids)
+            .only("currency", "unit_price_eur")
+            .order_by("pk")
+        )
+        for item in prices:
+            if price_error := activity_add_on_price_error(item):
+                raise InvalidOptionalServiceConfiguration(price_error)
     changed_at = timezone.now()
     to_create = []
     to_update = []

@@ -1,0 +1,128 @@
+{% extends "layouts/backoffice.html" %}
+{% load i18n static %}
+
+{% block title %}{% trans "Use on the website" %} | Olhó Cão{% endblock %}
+
+{% block backoffice_content %}
+  {% url 'backoffice:catalog_projections' as projections_url %}
+  {% include "ui/breadcrumb.html" with url=projections_url label=_("Imported articles") only %}
+  <header class="management-page-heading management-site-heading">
+    <div>
+      <h1 class="ui-title">{% if review %}{% trans "Review article link" %}{% else %}{% trans "Use on the website" %}{% endif %}</h1>
+      <p class="ui-subtitle">{% trans "Use an existing TOConline article as a price or plan in your catalog." %}</p>
+    </div>
+  </header>
+
+  {% if error %}
+    <div class="ui-alert ui-alert-warning mb-5" role="alert">{{ error }}</div>
+    <a class="ui-btn ui-btn-secondary mb-5" href="{{ projections_url }}">{% trans "Back to TOConline articles" %}</a>
+  {% endif %}
+
+  <div class="management-site-edit-layout management-import-editor">
+    <section class="management-site-panel management-site-editor-section management-import-fiscal" aria-labelledby="import-fiscal-title">
+      <h2 id="import-fiscal-title">{% trans "TOConline article" %}</h2>
+      <p>{% trans "Price and VAT were imported from TOConline." %}</p>
+      <dl class="management-capacity-metrics">
+        <div><dt>{% trans "Fiscal name" %}</dt><dd>{{ item.name }}</dd></div>
+        <div><dt>{% trans "Price (EUR, VAT included)" %}</dt><dd>{{ item.unit_price_eur|floatformat:2 }} €</dd></div>
+        <div><dt>{% trans "VAT rate" %}</dt><dd>{{ vat_label|default:item.tax_code }}</dd></div>
+        <div><dt>{% trans "Fiscal type" %}</dt><dd>{{ item.get_toconline_type_display }}</dd></div>
+        {% if item.item_code %}<div><dt>{% trans "SKU" %}</dt><dd>{{ item.item_code }}</dd></div>{% endif %}
+      </dl>
+      {% if item.tax_code == "ISE" %}
+        <p>{% trans "This article can stay in the catalog for review. Publishing requires a fiscal exemption reason." %}</p>
+      {% endif %}
+    </section>
+    <div class="management-site-edit-fields management-import-details">
+      {% if review %}
+        <section class="management-site-panel management-site-editor-section" aria-labelledby="import-review-title">
+          <h2 id="import-review-title">{% trans "Website settings to save" %}</h2>
+          <dl class="management-capacity-metrics">
+            <div><dt>{% trans "Service" %}</dt><dd>{{ form.catalog_type.name }}{% if form.cleaned_data.level %} · {{ form.cleaned_data.level.name }}{% endif %}</dd></div>
+            <div><dt>{% trans "Visible to customers" %}</dt><dd>{% if form.cleaned_data.is_public %}{% trans "On the website" %}{% else %}{% trans "Team only" %}{% endif %}</dd></div>
+            <div><dt>{% trans "Name in Portuguese" %}</dt><dd>{{ form.cleaned_data.name_pt }}</dd></div>
+            {% if form.cleaned_data.name_en %}<div><dt>{% trans "Name in English" %}</dt><dd>{{ form.cleaned_data.name_en }}</dd></div>{% endif %}
+            {% if sale_mode_label %}<div><dt>{% trans "Plan format" %}</dt><dd>{{ sale_mode_label }}</dd></div>{% endif %}
+            {% if form.cleaned_data.included_sessions and form.cleaned_data.sale_mode == "pack" %}
+              <div><dt>{% trans "Sessions included in the pack" %}</dt><dd>{{ form.cleaned_data.included_sessions }}</dd></div>
+              <div><dt>{% trans "Pack validity in days" %}</dt><dd>{{ form.cleaned_data.validity_days }}</dd></div>
+            {% elif form.cleaned_data.sale_mode == "subscription" %}
+              <div><dt>{% trans "Uses per week" %}</dt><dd>{{ form.cleaned_data.sessions_per_week }}</dd></div>
+              <div><dt>{% trans "Billing frequency" %}</dt><dd>{{ frequency_label }}</dd></div>
+            {% endif %}
+            {% if form.catalog_type.is_scheduled and form.cleaned_data.cancellation_notice_hours is not None %}
+              <div><dt>{% trans "Cancellation notice in hours" %}</dt><dd>{{ form.cleaned_data.cancellation_notice_hours }}</dd></div>
+            {% endif %}
+            {% if form.catalog_type.workflow == "flexible" %}<div><dt>{% trans "Available as a standalone purchase" %}</dt><dd>{% if form.cleaned_data.is_standalone %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</dd></div>{% endif %}
+          </dl>
+          <p>{% trans "The link keeps the existing article, price and VAT in TOConline." %}</p>
+          {% if form.catalog_type.workflow == "flexible" %}
+            <p>{% trans "After linking, use Extras to choose which reservations can include this purchase." %}</p>
+          {% endif %}
+          <form method="post" class="management-site-form-actions">
+            {% csrf_token %}
+            <input type="hidden" name="review" value="{{ review }}">
+            <button type="submit" class="ui-btn ui-btn-secondary" name="action" value="edit">{% trans "Edit details" %}</button>
+            <button type="submit" class="ui-btn ui-btn-primary" name="action" value="save">{% trans "Link article" %}</button>
+          </form>
+        </section>
+      {% elif form %}
+        <form method="post" novalidate class="management-site-edit-fields" data-import-form>
+          {% csrf_token %}
+          <input type="hidden" name="service" value="{{ form.catalog_type.pk }}">
+          {% include "ui/form_errors.html" with form=form only %}
+          {% if form.toconline_type.errors or form.tax_code.errors or form.unit_price_eur.errors %}
+            <div class="ui-alert ui-alert-warning" role="alert">{% trans "Review the price and VAT in TOConline before linking this article." %}</div>
+          {% endif %}
+          <section class="management-site-panel management-site-editor-section" aria-labelledby="import-offer-title">
+            <h2 id="import-offer-title">{% trans "What customers see" %}</h2>
+            <p>{{ form.catalog_type.name }} · {{ form.catalog_type.get_workflow_display }} <a class="management-site-link" href="{{ request.path }}">{% trans "Change service" %}</a></p>
+            <div class="management-site-form-grid">
+              {% include "ui/form_field.html" with field=form.name_pt only %}
+              {% include "ui/form_field.html" with field=form.name_en only %}
+              {% include "ui/form_field.html" with field=form.level only %}
+              {% include "ui/form_field.html" with field=form.is_public only %}
+            </div>
+          </section>
+          {% if form.catalog_type.workflow == "full_day_slot" or form.catalog_type.workflow == "timed_slot" %}
+            <section class="management-site-panel management-site-editor-section" aria-labelledby="import-terms-title">
+              <h2 id="import-terms-title">{% trans "How it is sold" %}</h2>
+              <div class="management-site-form-grid">
+                {% include "ui/form_field.html" with field=form.sale_mode only %}
+                {% include "ui/form_field.html" with field=form.cancellation_notice_hours only %}
+                <div data-import-sale-mode="pack">{% include "ui/form_field.html" with field=form.included_sessions only %}</div>
+                <div data-import-sale-mode="pack">{% include "ui/form_field.html" with field=form.validity_days only %}</div>
+                <div data-import-sale-mode="subscription">{% include "ui/form_field.html" with field=form.sessions_per_week only %}</div>
+                <div data-import-sale-mode="subscription">{% include "ui/form_field.html" with field=form.billing_frequency only %}</div>
+              </div>
+            </section>
+          {% elif form.catalog_type.workflow == "flexible" %}
+            <section class="management-site-panel management-site-editor-section" aria-labelledby="import-terms-title">
+              <h2 id="import-terms-title">{% trans "One-off purchase" %}</h2>
+              <p>{% trans "Use Extras to choose which reservations can include this purchase." %}</p>
+              {% if not form.is_standalone.field.disabled %}<div class="mt-3">{% include "ui/form_field.html" with field=form.is_standalone only %}</div>{% endif %}
+            </section>
+          {% endif %}
+          <div class="management-site-form-actions">
+            <a class="ui-btn ui-btn-secondary" href="{{ projections_url }}">{% trans "Cancel" %}</a>
+            <button type="submit" class="ui-btn ui-btn-primary" name="action" value="review">{% trans "Review article link" %}</button>
+          </div>
+        </form>
+      {% elif selection %}
+        <form method="get" class="management-site-panel management-site-editor-section">
+          <h2>{% trans "Choose where this article will be used" %}</h2>
+          <div class="mt-3">{% include "ui/form_field.html" with field=selection.service only %}</div>
+          <div class="management-site-form-actions">
+            <a class="ui-btn ui-btn-secondary" href="{{ projections_url }}">{% trans "Cancel" %}</a>
+            <button type="submit" class="ui-btn ui-btn-primary">{% trans "Continue" %}</button>
+          </div>
+        </form>
+      {% endif %}
+    </div>
+
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {% if form and not review %}<script defer src="{% static 'js/backoffice/catalog_import.js' %}"></script>{% endif %}
+{% endblock %}

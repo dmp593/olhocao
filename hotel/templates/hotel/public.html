@@ -1,0 +1,42 @@
+{% extends "layouts/service_discovery.html" %}
+{% load i18n static hotel_photos %}
+{% block title %}{% trans "Dog hotel" %} · Olhó Cão{% endblock %}
+{% block page_content %}
+<section{% if not is_customer %} class="ui-page"{% endif %}>
+  <div{% if not is_customer %} class="ui-container"{% endif %}>
+    {% trans "Choose the accommodation and enter your dates to see the cost of the stay." as hotel_subtitle %}
+    {% if is_customer %}
+      {% include "ui/page_header.html" with title=_("Book a stay") subtitle=hotel_subtitle only %}
+    {% else %}
+      {% include "ui/public_page_header.html" with eyebrow=_("Olhó Cão · Leiria") title=_("A stay for your dog") subtitle=hotel_subtitle icon="icons/pet_hotel.html" only %}
+    {% endif %}
+    <section{% if not is_customer %} class="mx-auto max-w-4xl"{% endif %} aria-labelledby="hotel-options-title">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="hotel-options-title" class="font-serif text-2xl font-bold text-primary-950">{% trans "Accommodation options" %}</h2>
+        <a class="ui-link text-sm" href="{% url 'frontoffice:pricing' %}{% if pricing_family_slug %}#family-{{ pricing_family_slug }}{% endif %}">{% trans "Compare prices" %}</a>
+      </div>
+      {% if stays %}
+        <div class="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" data-hotel-options>
+          {% for stay in stays %}
+            <article class="hotel-public-stay-card ui-card flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
+              {% with photo=stay|hotel_offer_photo %}{% if photo %}
+                <a class="hotel-public-stay-photo" href="{{ photo }}" data-hotel-photo data-caption="{{ stay.image_alt|default:stay.name }}" aria-label="{% trans 'Select a photo to see it in full.' %} {{ stay.name }}">
+                  <img src="{{ photo }}" alt="" loading="lazy">
+                  <span class="hotel-photo-expand" aria-hidden="true">{% include "icons/magnifying_glass.html" with class="size-4" %}</span>
+                </a>
+              {% endif %}{% endwith %}
+              <div class="min-w-0"><h3 class="font-serif text-xl font-bold text-primary-950">{{ stay.name }}</h3>{% if stay.description %}<p class="mt-1 text-sm text-primary-600">{{ stay.description }}</p>{% endif %}</div>
+              <p class="mt-auto text-xl font-bold text-primary-950" data-hotel-price>{{ stay.catalog_item.unit_price_eur|floatformat:2 }} € <span class="text-sm font-normal text-primary-600">{% trans "per night per dog" %}</span></p>
+              <a class="ui-btn ui-btn-primary w-full" href="{% url 'hotel:booking_stay' %}?offer={{ stay.pk }}"><span aria-hidden="true">{% trans "Choose" %}</span><span class="sr-only">{% blocktranslate with name=stay.name %}Choose {{ name }}{% endblocktranslate %}</span></a>
+            </article>
+          {% endfor %}
+        </div>
+        {% include "hotel/partials/hotel_photo_dialog.html" %}
+      {% else %}
+        <p class="ui-empty mt-4">{% trans "Accommodation options are being updated." %}</p>
+      {% endif %}
+    </section>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/hotel/gallery.js' %}" defer></script>{% endblock %}

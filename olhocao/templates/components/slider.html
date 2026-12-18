@@ -1,96 +1,71 @@
-{% load i18n %}
+{% load i18n static %}
 
-<div class="relative overflow-hidden shadow-2xl">
-    <!-- Background paw pattern (subtle) -->
-    <div class="absolute inset-0 opacity-10 pointer-events-none bg-paws bg-repeat bg-[length:128px_128px] z-0"></div>
-    
-    <!-- Slider Container -->
-    <div class="slider-container relative {% if height %}{{ height }}{% else %}h-screen md:h-[80vh]{% endif %} w-full overflow-hidden">
+{% if slides %}
+{% if primary_heading %}<h1 class="sr-only">{% trans "Hotel, daycare and dog training in Leiria" %}</h1>{% endif %}
+<div class="slider-container shadow-2xl"{% if slides|length > 1 %} role="group" aria-label="{% if primary_heading %}{% trans 'Main carousel' %}{% else %}{% trans 'Benefits carousel' %}{% endif %}"{% endif %}>
         {% for slide in slides %}
-        <div class="slider-slide absolute inset-0 flex items-center justify-center transition-all duration-1000 {% if forloop.first %}opacity-100{% else %}opacity-0{% endif %}"
+        <div class="slider-slide"
             data-index="{{ forloop.counter0 }}"{% if not forloop.first %} aria-hidden="true" inert{% endif %}>
-            <!-- Slide Image with filters -->
-            <div class="absolute inset-0 overflow-hidden">
-                <img src="{{ slide.image_url }}" alt="{{ slide.image_alt }}" {% if primary_heading and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}
-                    class="h-full w-full object-cover object-center transition-transform duration-1000 scale-110 group-[.active]:scale-100 brightness-75 contrast-110">
-                <!-- Overlay with multiple gradients
-                <div class="absolute inset-0 bg-gradient-to-t from-primary-900/80 via-primary-900/40 to-transparent"></div>
-                <div class="absolute inset-0 bg-gradient-to-r from-primary-900/70 via-primary-900/20 to-transparent"></div>
-                <div class="absolute inset-0 backdrop-blur-sm backdrop-brightness-75"></div>
-                -->
-                
-                <!-- Animated floating bones -->
-                <div class="absolute top-1/4 left-1/4 w-16 opacity-70">
-                    {% include "icons/bone.html" with class="text-primary-100/30" %}
-                </div>
-                <div class="absolute bottom-1/3 right-1/4 w-12 opacity-70">
-                    {% include "icons/bone.html" with class="text-primary-100/30" %}
-                </div>
-            </div>
-
-            <!-- Content Container -->
-            <div class="slider-content relative z-10 mx-auto max-w-5xl px-4 md:px-20 text-center animate__animated animate__fadeInUp">
-                <!-- Text container with semi-transparent backdrop -->
-                <div class="slider-text-panel inline-block rounded-2xl p-4 md:p-8 shadow-lg">
-                    {% if slide.title %}
-                        {% if primary_heading and forloop.first %}
-                            <h1 class="text-2xl md:text-4xl font-bold text-primary-50 mb-6 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
-                                {% include "components/slider_title_content.html" with title=slide.title only %}
-                            </h1>
-                        {% else %}
-                            <h2 class="text-2xl md:text-4xl font-bold text-primary-50 mb-6 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
-                                {% include "components/slider_title_content.html" with title=slide.title only %}
-                            </h2>
-                        {% endif %}
-                    {% endif %}
-                    
-                    {% if slide.description %}
-                    <p class="text-base md:text-xl text-balance text-primary-100 mb-8 max-w-3xl mx-auto leading-relaxed drop-shadow-[0_2px_2px_rgba(0,0,0,0.3)]">
-                        {{ slide.description }}
-                    </p>
-                    {% endif %}
-                </div>
-                
-                {% if slide.cta_link %}
-                <div class="mt-8 relative inline-block group">
-                    <div class="absolute -inset-1 bg-accent-500/30 rounded-full blur-md group-hover:bg-accent-500/50 transition-all duration-300"></div>
-                    <a href="{{ slide.cta_link }}" 
-                       class="relative inline-flex items-center ui-btn-primary font-bold py-3 px-5 md:py-4 md:px-10 rounded-full transition-all duration-300 shadow-lg group-hover:shadow-xl border-2 border-white/20 hover:border-white/40">
-                        <span>{{ slide.cta_text }}</span>
-                        <span class="ml-2 group-hover:translate-x-1 transition-transform duration-300">→</span>
-                    </a>
-                </div>
+          <div class="slider-editorial">
+            <div class="slider-editorial-media">
+                {% if slide.static_image_path == 'images/services/hotel-stay.webp' and not slide.image %}
+                  <img src="{% static 'images/services/hotel-interior.webp' %}" alt="{% trans 'Hotel interior' %}" {% if primary_heading and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+                {% elif slide.static_image_path == 'images/services/training.webp' and not slide.image %}
+                  <img src="{{ slide.image_url }}" alt="{% trans 'A dog and handler during a training event' %}" loading="lazy">
+                {% elif slide.static_image_path == 'images/services/park-play.webp' and not slide.image %}
+                  <img class="slider-editorial-park" src="{{ slide.image_url }}" alt="{% trans 'Dogs together outdoors at Olhó Cão' %}" {% if primary_heading and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+                {% else %}
+                  <img src="{{ slide.image_url }}" alt="{{ slide.image_alt }}" {% if primary_heading and forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
                 {% endif %}
             </div>
+            <div class="slider-content slider-editorial-content">
+                <div class="slider-text-panel">
+                    {% if primary_heading and forloop.first %}
+                        <h2 class="slider-heading">{% trans "Hotel, daycare and dog training in Leiria" %}</h2>
+                        {% if slide.title %}<p class="slider-site-summary">{{ slide.title }}</p>{% endif %}
+                    {% else %}
+                        {% if primary_heading %}<p class="slider-site-summary">{% trans "Hotel, daycare and dog training in Leiria" %}</p>{% endif %}
+                        {% if slide.title %}<h2 class="slider-heading">{{ slide.title }}</h2>{% endif %}
+                    {% endif %}
+                    {% if slide.description %}<p>{{ slide.description }}</p>{% endif %}
+                </div>
+                <div class="slider-editorial-actions">
+                  {% if slide.cta_link %}<a href="{{ slide.cta_link }}" class="ui-btn slider-editorial-action"{% if not forloop.first %} tabindex="-1"{% endif %}>{{ slide.cta_text }} <span aria-hidden="true">→</span></a>{% endif %}
+                  {% if primary_heading %}
+                    <a href="{% url 'hotel:public' %}" class="ui-btn slider-editorial-action slider-editorial-link"{% if not forloop.first %} tabindex="-1"{% endif %}>{% trans "See hotel" %}</a>
+                    <a href="{% url 'activities:offering_list' %}" class="ui-btn slider-editorial-action slider-editorial-link"{% if not forloop.first %} tabindex="-1"{% endif %}>{% trans "See daycare and training" %}</a>
+                  {% endif %}
+                </div>
+            </div>
+          </div>
         </div>
         {% endfor %}
 
-        <button type="button" class="slider-rotation absolute top-4 left-1/2 z-10 -translate-x-1/2"
-            data-pause-label="{% trans 'Pause automatic slide rotation' %}"
-            data-resume-label="{% trans 'Resume automatic slide rotation' %}"
-            aria-label="{% trans 'Pause automatic slide rotation' %}" hidden>
-            <svg class="slider-pause-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
-            <svg class="slider-play-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l12-8z" /></svg>
-        </button>
-
-        <!-- Navigation Arrows -->
-        <button class="slider-arrow slider-btn-previous absolute left-3 bottom-5 md:bottom-auto md:top-1/2 z-10 md:-translate-y-1/2"
-            aria-label="{% trans 'Previous slide' %}">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="size-6"><path d="m15 18-6-6 6-6" /></svg>
-        </button>
-
-        <button class="slider-arrow slider-btn-next absolute right-3 bottom-5 md:bottom-auto md:top-1/2 z-10 md:-translate-y-1/2"
-            aria-label="{% trans 'Next slide' %}">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="size-6"><path d="m9 18 6-6-6-6" /></svg>
-        </button>
-
-        <!-- Indicators -->
-        <div class="slider-indicators absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 rounded-full">
-            {% for slide in slides %}
-            <button class="slider-indicator"
-                aria-label="{% blocktranslate with number=forloop.counter %}Go to slide {{ number }}{% endblocktranslate %}">
-            </button>
-            {% endfor %}
+        {% if slides|length > 1 %}
+        <div class="slider-controls" hidden>
+            <div class="slider-transport">
+                <button type="button" class="slider-arrow slider-btn-previous" aria-label="{% trans 'Previous slide' %}">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+                </button>
+                <button type="button" class="slider-arrow slider-btn-next" aria-label="{% trans 'Next slide' %}">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+                </button>
+            </div>
+            <div class="slider-indicators">
+                <button type="button" class="slider-rotation"
+                    data-pause-label="{% trans 'Pause automatic slide rotation' %}"
+                    data-resume-label="{% trans 'Resume automatic slide rotation' %}"
+                    aria-label="{% trans 'Pause automatic slide rotation' %}">
+                    <svg class="slider-pause-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
+                    <svg class="slider-play-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l12-8z" /></svg>
+                </button>
+                {% for slide in slides %}
+                <button type="button" class="slider-indicator"{% if forloop.first %} aria-current="true"{% endif %}
+                    aria-label="{% blocktranslate with number=forloop.counter %}Go to slide {{ number }}{% endblocktranslate %}"></button>
+                {% endfor %}
+            </div>
+            <span class="slider-announcement sr-only" aria-live="polite" aria-atomic="true"></span>
         </div>
-    </div>
+        {% endif %}
 </div>
+{% endif %}

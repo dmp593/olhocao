@@ -1,0 +1,14 @@
+{% load i18n %}
+<div class="promotion-usage">
+  {% if promotion.max_redemptions %}
+    {% blocktrans with used=promotion.active_use_count total=promotion.max_redemptions %}{{ used }} of {{ total }} uses{% endblocktrans %}
+  {% else %}
+    {% blocktrans count used=promotion.active_use_count %}{{ used }} use{% plural %}{{ used }} uses{% endblocktrans %}
+  {% endif %}
+  {% if promotion.reserved_use_count %}
+    <small>{% blocktrans count reserved=promotion.reserved_use_count %}{{ reserved }} reserved{% plural %}{{ reserved }} reserved{% endblocktrans %}</small>
+  {% endif %}
+  {% if promotion.max_redemptions_per_customer %}
+    <small>{% blocktrans with maximum=promotion.max_redemptions_per_customer %}Up to {{ maximum }} per customer{% endblocktrans %}</small>
+  {% endif %}
+</div>

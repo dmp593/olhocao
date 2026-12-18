@@ -281,7 +281,7 @@ msgstr "Escolha uma palavra-passe forte e exclusiva para esta conta."
 
 #: accounts/templates/accounts/password_change_form.html:12
 msgid "Update password"
-msgstr "Atualizar Palavra-passe"
+msgstr "Atualizar palavra-passe"
 
 #: accounts/templates/accounts/password_reset_complete.html:3
 #: accounts/templates/accounts/password_reset_complete.html:4
@@ -323,7 +323,7 @@ msgstr "Pedir novo link"
 #: accounts/templates/accounts/password_reset_done.html:3
 #: accounts/templates/accounts/password_reset_done.html:4
 msgid "Check your email"
-msgstr "Verifique a Sua Caixa de Entrada"
+msgstr "Consulte o seu email"
 
 #: accounts/templates/accounts/password_reset_done.html:4
 msgid "If an account exists for that address, a secure password link is on its way. Check the spam folder too."
@@ -344,7 +344,7 @@ msgstr "Enviaremos um link seguro para o endereço de email da sua conta."
 
 #: accounts/templates/accounts/password_reset_form.html:12
 msgid "Send reset link"
-msgstr "Enviar Link de Redefinição"
+msgstr "Enviar link"
 
 #: accounts/templates/accounts/signup.html:4
 #: accounts/templates/accounts/signup.html:17
@@ -392,9 +392,9 @@ msgstr "Mantenha os seus dados de contacto e faturação atualizados."
 msgid "Save changes"
 msgstr "Guardar Alterações"
 
-#: accounts/views.py:46
-msgid "Welcome"
-msgstr "Bem-vindo(a)"
+#: accounts/views.py:56
+msgid "Account created."
+msgstr "Conta criada."
 
 #: accounts/views.py:84
 msgid "Account Updated"
@@ -452,6 +452,18 @@ msgstr "Notas para a equipa"
 #: activities/services/fulfilments.py:492
 msgid "The preferred date cannot be in the past."
 msgstr "A data preferida não pode ser no passado."
+
+#: activities/services/fulfilments.py
+msgid "The preferred time cannot be in the past."
+msgstr "A hora preferida não pode ser no passado."
+
+#: activities/services/fulfilments.py
+msgid "Choose a time outside the Lisbon clock change, or choose only a date."
+msgstr "Escolha uma hora fora da mudança de hora em Lisboa ou indique apenas a data."
+
+#: activities/services/fulfilments.py
+msgid "Choose a date and time within your service access."
+msgstr "Escolha uma data e hora dentro do período de acesso ao serviço."
 
 #: activities/forms.py:102 activities/forms.py:216
 msgid "Leave the date empty for no preference."
@@ -1557,6 +1569,18 @@ msgstr "Uma preferência não é uma marcação confirmada. A equipa irá confir
 msgid "The service could not be requested"
 msgstr "O serviço não pôde ser solicitado"
 
+#: activities/templates/activities/fulfilment_request.html
+msgid "Open a new service request"
+msgstr "Abrir um novo pedido de serviço"
+
+#: activities/forms.py activities/views.py
+msgid "Open a new service request form and try again."
+msgstr "Abra um novo formulário de pedido de serviço e tente novamente."
+
+#: activities/services/fulfilments.py
+msgid "The service request has changed. Open a new form to submit it."
+msgstr "O pedido de serviço foi alterado. Abra um novo formulário para o enviar."
+
 #: activities/templates/activities/fulfilment_request.html:24
 msgid "Send request"
 msgstr "Enviar pedido"
@@ -2142,6 +2166,18 @@ msgstr "O nível deve pertencer a este tipo de catálogo."
 msgid "Only an active price or plan can be public."
 msgstr "Apenas um preço ou plano ativo pode ser público."
 
+#: backoffice/catalog_forms.py
+msgid "This URL identifier is already in use for this type."
+msgstr "Este identificador de URL já está em uso neste tipo."
+
+#: backoffice/catalog_forms.py
+msgid "Activate the catalog type before publishing."
+msgstr "Ative o tipo de catálogo antes de publicar."
+
+#: backoffice/catalog_forms.py
+msgid "Activate the level before publishing."
+msgstr "Ative o nível antes de publicar."
+
 #: backoffice/catalog_forms.py:267
 msgid "Services booked on a calendar must be fiscal services."
 msgstr "Os serviços reservados num calendário devem ser serviços fiscais."
@@ -2167,26 +2203,23 @@ msgid "Choose a one-off purchase, pack or subscription."
 msgstr "Escolha uma compra avulsa, um pack ou uma subscrição."
 
 #: backoffice/catalog_forms.py:418
-#, fuzzy
 #| msgid "Services introduction"
 msgid "Service destination"
-msgstr "Introdução aos serviços"
+msgstr "Destino do serviço"
 
 #: backoffice/catalog_forms.py:420
-#, fuzzy
 #| msgid "Add optional service"
 msgid "Associated optional services"
-msgstr "Adicionar serviço opcional"
+msgstr "Serviços opcionais associados"
 
 #: backoffice/catalog_forms.py:438
 msgid "Every level in this type"
 msgstr "Todos os níveis deste tipo"
 
 #: backoffice/catalog_forms.py:457 backoffice/catalog_forms.py:469
-#, fuzzy
 #| msgid "Choose a valid management action."
 msgid "Choose a valid service destination."
-msgstr "Escolha uma ação de gestão válida."
+msgstr "Escolha um destino de serviço válido."
 
 #: backoffice/forms.py:48
 msgid "First name"
@@ -3417,7 +3450,7 @@ msgstr "Criar uma sessão"
 
 #: backoffice/templates/backoffice/calendar.html:5
 msgid "Previous 6 weeks"
-msgstr "Semanas anteriores (6)"
+msgstr "6 semanas anteriores"
 
 #: backoffice/templates/backoffice/calendar.html:5
 msgid "Next 6 weeks"
@@ -3511,8 +3544,11 @@ msgstr[0] "Uma alteração do catálogo está a aguardar sincronização com o T
 msgstr[1] "%(counter)s alterações do catálogo estão a aguardar sincronização com o TOConline."
 
 #: backoffice/templates/backoffice/catalog_list.html:30
-msgid "sale options"
-msgstr "opções de venda"
+#, python-format
+msgid "%(count)s sale option"
+msgid_plural "%(count)s sale options"
+msgstr[0] "%(count)s opção de venda"
+msgstr[1] "%(count)s opções de venda"
 
 #: backoffice/templates/backoffice/catalog_list.html:33
 msgid "No public description yet."
@@ -3632,26 +3668,20 @@ msgid "Choose where customers may add services such as grooming. Configure each 
 msgstr "Escolha onde os clientes podem adicionar serviços como banho e grooming. Configure cada destino sem duplicar produtos nem preços."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:13
-#, fuzzy
-#| msgid "Choose at least one trainer."
 msgid "1. Choose the destination"
-msgstr "Escolha pelo menos um treinador."
+msgstr "Escolha onde quer disponibilizar os extras"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:14
 msgid "Select an entire service type or one specific level. Associations on the whole type are inherited by every level."
-msgstr "Selecione um tipo de serviço completo ou um nível específico. As associações feitas no tipo completo são herdadas por todos os níveis."
+msgstr "Escolha um serviço completo ou um dos seus níveis. Os extras do serviço completo ficam disponíveis em todos os níveis."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:18
-#, fuzzy
-#| msgid "Save optional service"
 msgid "Show optional services"
-msgstr "Guardar serviço opcional"
+msgstr "Ver extras"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:22
-#, fuzzy
-#| msgid "Edit"
 msgid "Editing"
-msgstr "Editar"
+msgstr "A editar"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:23
 msgid "Every level"
@@ -3659,64 +3689,49 @@ msgstr "Todos os níveis"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:35
 #: backoffice/templates/backoffice/catalog_optional_services.html:109
-#, fuzzy
-#| msgid "No manual changes"
 msgid "No unsaved changes."
-msgstr "Sem alterações manuais"
+msgstr "Todas as alterações estão guardadas."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:36
-#, fuzzy
-#| msgid "No manual changes"
 msgid "You have unsaved changes."
-msgstr "Sem alterações manuais"
+msgstr "Tem alterações por guardar."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:40
-#, fuzzy
-#| msgid "The services could not be saved"
 msgid "Optional services could not be saved"
-msgstr "Os serviços não puderam ser guardados"
+msgstr "Não foi possível guardar os extras"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:47
-#, fuzzy
-#| msgid "Save optional service"
 msgid "2. Select the optional services"
-msgstr "Guardar serviço opcional"
+msgstr "Escolha os extras"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:48
 msgid "Tick one or more services, then move them to or from the selected list. Changes only take effect after saving."
-msgstr "Selecione um ou mais serviços e mova-os para ou da lista de selecionados. As alterações só produzem efeito depois de guardar."
+msgstr "Selecione os extras e mova-os entre as listas. Guarde para aplicar as alterações."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:51
-#, fuzzy
-#| msgid "Add a service"
 msgid "Find a service"
-msgstr "Adicionar um serviço"
+msgstr "Pesquisar extras"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:54
 msgid "Name, type or level"
-msgstr "Nome, tipo ou nível"
+msgstr "Nome, serviço ou nível"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:62
-#, fuzzy
-#| msgid "Available Services"
 msgid "Available services"
-msgstr "Serviços Disponíveis"
+msgstr "Extras disponíveis"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:65
 msgid "Services that customers cannot currently add to this destination."
-msgstr "Serviços que os clientes ainda não podem adicionar a este destino."
+msgstr "Extras que os tutores ainda não podem acrescentar nesta reserva."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:71
-#, fuzzy
-#| msgid "Save optional service"
 msgid "No available optional services."
-msgstr "Guardar serviço opcional"
+msgstr "Não há mais extras disponíveis."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:74
-#, fuzzy
 #| msgid "Selected Services"
 msgid "Move selected services"
-msgstr "Serviços Selecionados"
+msgstr "Mover serviços selecionados"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:76
 #: backoffice/templates/backoffice/site_content_form.html:4
@@ -3730,42 +3745,38 @@ msgid "Remove"
 msgstr "Remover"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:85
-#, fuzzy
-#| msgid "Selected Services"
 msgid "Selected services"
-msgstr "Serviços Selecionados"
+msgstr "Extras selecionados"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:88
 msgid "Customers may add these services when buying or managing this destination."
-msgstr "Os clientes podem adicionar estes serviços ao comprar ou gerir este destino."
+msgstr "Os tutores podem acrescentar estes extras a esta reserva."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:90
 msgid "Inherited services are managed on the whole catalog type and cannot be removed from only one level."
-msgstr "Os serviços herdados são geridos no tipo de catálogo completo e não podem ser removidos apenas de um nível."
+msgstr "Os extras herdados são geridos no serviço completo. Para os remover, edite o serviço."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:100
-#, fuzzy
-#| msgid "No additional services selected"
 msgid "No optional services selected."
-msgstr "Nenhum serviço adicional selecionado"
+msgstr "Nenhum extra selecionado."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:111
-#, fuzzy
 #| msgid "Save changes"
 msgid "Discard changes"
-msgstr "Guardar Alterações"
+msgstr "Descartar alterações"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:112
-#, fuzzy
-#| msgid "Save optional service"
 msgid "Save optional services"
-msgstr "Guardar serviço opcional"
+msgstr "Guardar extras"
+
+#: backoffice/catalog_extras.py
+msgid "This selection is out of date. Review the current optional services and save again."
+msgstr "Esta seleção está desatualizada. Reveja os extras atuais e volte a guardar."
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:118
-#, fuzzy
 #| msgid "Create catalog type"
 msgid "Create a catalog type first"
-msgstr "Criar tipo de catálogo"
+msgstr "Crie primeiro um tipo de catálogo"
 
 #: backoffice/templates/backoffice/catalog_optional_services.html:118
 msgid "A destination is required before optional services can be associated."
@@ -4521,10 +4532,10 @@ msgid "Subscriptions"
 msgstr "Subscrições"
 
 #: backoffice/templates/backoffice/partials/optional_service_picker_item.html:16
-#, fuzzy, python-format
+#, python-format
 #| msgid "Selected Services"
 msgid "Select %(service_name)s"
-msgstr "Serviços Selecionados"
+msgstr "Selecionar %(service_name)s"
 
 #: backoffice/templates/backoffice/partials/optional_service_picker_item.html:30
 msgid "Inherited from the whole type"
@@ -5177,16 +5188,14 @@ msgid "The optional-service selection is no longer valid. Refresh and try again.
 msgstr "A seleção de serviços opcionais deixou de ser válida. Atualize a página e tente novamente."
 
 #: backoffice/views.py:1306
-#, fuzzy
 #| msgid "Optional services per dog"
 msgid "Optional services updated."
-msgstr "Serviços opcionais por cão"
+msgstr "Serviços opcionais atualizados."
 
 #: backoffice/views.py:1308
-#, fuzzy
 #| msgid "There are no prices or plans without a level."
 msgid "There were no optional-service changes to save."
-msgstr "Não existem preços ou planos sem nível."
+msgstr "Não havia alterações aos serviços opcionais para guardar."
 
 #: backoffice/views.py:1385
 msgid "Catalog type created."
@@ -5390,10 +5399,9 @@ msgid "Website default"
 msgstr "Padrão do site"
 
 #: catalog/models.py:374
-#, fuzzy
 #| msgid "Only a flexible one-off service can be attached to an activity."
 msgid "An optional service cannot be attached to its own catalog type."
-msgstr "Apenas um serviço flexível de compra avulsa pode ser associado a uma atividade."
+msgstr "Um serviço opcional não pode ser associado ao seu próprio tipo de catálogo."
 
 #: catalog/models.py:385
 msgid "Choose a flexible service sold as a one-off purchase."
@@ -5443,12 +5451,6 @@ msgstr "Níveis específicos"
 msgid "Specific prices or plans"
 msgstr "Preços ou planos específicos"
 
-#: discounts/forms.py:83
-#, fuzzy
-#| msgid "No extras or optional services"
-msgid "Main services containing the optional service"
-msgstr "Sem extras ou serviços opcionais"
-
 #: discounts/forms.py:84
 msgid "Specific customers"
 msgstr "Clientes específicos"
@@ -5458,16 +5460,14 @@ msgid "Specific dogs"
 msgstr "Cães específicos"
 
 #: discounts/forms.py:86
-#, fuzzy
 #| msgid "Available from"
 msgid "Code available from"
-msgstr "Disponível a partir de"
+msgstr "Código válido desde"
 
 #: discounts/forms.py:87
-#, fuzzy
 #| msgid "Available until"
 msgid "Code available until"
-msgstr "Disponível até"
+msgstr "Código válido até"
 
 #: discounts/forms.py:88
 msgid "First eligible service date"
@@ -5478,10 +5478,9 @@ msgid "Last eligible service date"
 msgstr "Última data de serviço elegível"
 
 #: discounts/forms.py:90
-#, fuzzy
 #| msgid "Minimum eligible subtotal"
 msgid "Minimum eligible subtotal (€)"
-msgstr "Subtotal elegível mínimo"
+msgstr "Subtotal elegível mínimo (€)"
 
 #: discounts/forms.py:91
 msgid "Total usage limit"
@@ -5493,7 +5492,7 @@ msgstr "Limite de utilizações por cliente"
 
 #: discounts/forms.py:96
 msgid "Customers enter this code at checkout."
-msgstr "Os clientes introduzem este código no checkout."
+msgstr "Os clientes introduzem este código ao finalizar a compra."
 
 #: discounts/forms.py:97
 msgid "A clear description for the management team."
@@ -5516,28 +5515,24 @@ msgid "Only applies to the optional-service purchase flow. Choose the main servi
 msgstr "Aplica-se apenas ao fluxo de compra de serviços opcionais. Escolha os serviços principais aos quais o serviço opcional com desconto deve ter sido adicionado; deixe vazio para todos."
 
 #: discounts/forms.py:106
-#, fuzzy
 #| msgid "Leave empty to include every matching price or plan."
 msgid "Leave empty to include every customer. Search results are loaded in pages."
-msgstr "Deixe vazio para incluir todos os preços ou planos correspondentes."
+msgstr "Deixe em branco para incluir todos os clientes. Os resultados da pesquisa são paginados."
 
 #: discounts/forms.py:109
-#, fuzzy
 #| msgid "Leave empty unless the promotion is for named dogs."
 msgid "Leave empty unless the promotion is for named dogs. Search by dog, breed or owner."
-msgstr "Deixe vazio a menos que a promoção seja para cães com nome."
+msgstr "Deixe em branco para incluir todos os cães. Pesquise pelo cão, pela raça ou pelo tutor."
 
 #: discounts/forms.py:112
-#, fuzzy
 #| msgid "Optional. The purchased service must fit completely inside this period."
 msgid "Optional. The stay or dated optional service must start on or after this day."
-msgstr "Opcional. O serviço adquirido deve caber completamente dentro deste período."
+msgstr "Primeiro dia incluído para a estadia ou extra com data."
 
 #: discounts/forms.py:115
-#, fuzzy
 #| msgid "Optional. The purchased service must fit completely inside this period."
 msgid "Optional. The stay or dated optional service must finish on or before this day."
-msgstr "Opcional. O serviço adquirido deve caber completamente dentro deste período."
+msgstr "Último dia incluído para a estadia ou extra com data."
 
 #: discounts/forms.py:118
 msgid "Calculated only from the items that match this promotion, before discount."
@@ -5797,31 +5792,13 @@ msgstr "Identidade do desconto"
 msgid "The code is customer-facing; the name helps the management team understand its purpose."
 msgstr "O código é visível para o cliente; o nome ajuda a equipa de gestão a perceber o objetivo."
 
-#: discounts/templates/discounts/promotion_form.html:34
-#, fuzzy
-#| msgid "There are no items to discount."
-msgid "What receives the discount"
-msgstr "Não existem artigos aos quais aplicar desconto."
-
 #: discounts/templates/discounts/promotion_form.html:35
 msgid "First choose the purchase flows. Then optionally narrow the discount to catalog types, levels, or final prices and plans. These rules remain valid if anything is renamed."
 msgstr "Comece por escolher os fluxos de compra. Depois, se necessário, restrinja o desconto a tipos de catálogo, níveis ou preços e planos finais. Estas regras mantêm-se válidas se algum nome for alterado."
 
-#: discounts/templates/discounts/promotion_form.html:44
-#, fuzzy
-#| msgid "Eligible sales"
-msgid "Eligible catalog items"
-msgstr "Vendas elegíveis"
-
 #: discounts/templates/discounts/promotion_form.html:45
 msgid "For a direct hotel, daycare or training discount, select those main services here. For a grooming or another optional-service discount, select the optional service's own type, level or price here and choose the optional-service purchase flow above."
 msgstr "Para um desconto direto em hotel, ATL ou treino, selecione aqui esses serviços principais. Para um desconto em grooming ou noutro serviço opcional, selecione aqui o tipo, nível ou preço do próprio serviço opcional e escolha acima o fluxo de compra de serviços opcionais."
-
-#: discounts/templates/discounts/promotion_form.html:56
-#, fuzzy
-#| msgid "Optional service"
-msgid "Optional-service context"
-msgstr "Serviço opcional"
 
 #: discounts/templates/discounts/promotion_form.html:57
 msgid "This does not choose the item being discounted. It restricts where an optional service was added. Example: discount grooming only when it is added to a hotel reservation."
@@ -5835,37 +5812,13 @@ msgstr "Quem pode utilizar"
 msgid "All restrictions are optional and combine together when more than one is selected."
 msgstr "Todas as restrições são opcionais e acumulam-se quando selecionar mais do que uma."
 
-#: discounts/templates/discounts/promotion_form.html:77
-#, fuzzy
-#| msgid "The selected catalog offer is unavailable."
-msgid "When the code is available"
-msgstr "A oferta de catálogo selecionada está indisponível."
-
 #: discounts/templates/discounts/promotion_form.html:78
 msgid "These dates control when a customer may enter the code at checkout. Leave both empty for no purchase-date restriction."
 msgstr "Estas datas controlam quando o cliente pode introduzir o código no checkout. Deixe ambas vazias para não restringir a data da compra."
 
-#: discounts/templates/discounts/promotion_form.html:86
-#, fuzzy
-#| msgid "Last eligible service date"
-msgid "Restrict service dates"
-msgstr "Última data de serviço elegível"
-
-#: discounts/templates/discounts/promotion_form.html:86
-#, fuzzy
-#| msgid "Optional service"
-msgid "Optional · advanced"
-msgstr "Serviço opcional"
-
 #: discounts/templates/discounts/promotion_form.html:88
 msgid "Use this only when the care itself must occur in a particular period—for example, a hotel campaign for stays fully inside October. It works for stays and optional services attached to a dated reservation; it is intentionally unavailable for packs, subscriptions and standalone purchases."
 msgstr "Use apenas quando o serviço tiver de ocorrer num período específico — por exemplo, uma campanha de hotel para estadias totalmente dentro de outubro. Funciona com estadias e serviços opcionais associados a uma reserva com data; não está disponível para packs, subscrições nem compras avulsas."
-
-#: discounts/templates/discounts/promotion_form.html:97
-#, fuzzy
-#| msgid "Total usage limit"
-msgid "Value and usage limits"
-msgstr "Limite total de utilizações"
 
 #: discounts/templates/discounts/promotion_form.html:98
 msgid "All limits are optional. Reserved checkouts already count toward usage limits, preventing the same limited code from being oversold."
@@ -5987,22 +5940,20 @@ msgid "Create the first promotion or clear the current filters."
 msgstr "Crie a primeira promoção ou limpe os filtros atuais."
 
 #: discounts/templates/discounts/widgets/async_multi_select.html:8
-#, fuzzy
 #| msgid "The payment service is temporarily unavailable."
 msgid "Search is temporarily unavailable. Please try again."
-msgstr "O serviço de pagamento está temporariamente indisponível."
+msgstr "A pesquisa está temporariamente indisponível. Tente novamente."
 
 #: discounts/templates/discounts/widgets/async_multi_select.html:17
-#, fuzzy, python-format
+#, python-format
 #| msgid "Reorder %(level_name)s"
 msgid "Remove %(item_name)s"
-msgstr "Reordenar %(level_name)s"
+msgstr "Remover %(item_name)s"
 
 #: discounts/templates/discounts/widgets/async_multi_select.html:24
-#, fuzzy
 #| msgid "No requests selected."
 msgid "No restrictions selected."
-msgstr "Nenhum pedido selecionado."
+msgstr "Sem restrições selecionadas."
 
 #: discounts/templates/discounts/widgets/async_multi_select.html:33
 msgid "Type to search…"
@@ -6504,6 +6455,14 @@ msgstr "Importado do TOConline"
 #: hotel/models.py:29
 msgid "Waiting to publish"
 msgstr "A aguardar publicação"
+
+#: hotel/models.py
+msgid "Publication awaiting confirmation"
+msgstr "Publicação a aguardar confirmação"
+
+#: backoffice/templates/backoffice/catalog_projection_list.html
+msgid "Check the reserved code in TOConline and synchronize again."
+msgstr "Confirme o código reservado no TOConline e sincronize novamente."
 
 #: hotel/models.py:31
 msgid "TOConline differs"
@@ -7744,6 +7703,18 @@ msgstr "Ajuste comercial"
 msgid "Close media viewer"
 msgstr "Fechar visualizador"
 
+#: hotel/templates/hotel/partials/stay_media.html
+msgid "Open image"
+msgstr "Abrir imagem"
+
+#: hotel/templates/hotel/partials/stay_media.html
+msgid "Open video"
+msgstr "Abrir vídeo"
+
+#: hotel/templates/hotel/partials/stay_media.html
+msgid "Download video"
+msgstr "Descarregar vídeo"
+
 #: hotel/templates/hotel/partials/stay_media.html:7
 #: hotel/templates/hotel/partials/stay_media.html:38
 msgid "Delete media"
@@ -8389,9 +8360,6 @@ msgstr "O seu nome de utilizador, caso se tenha esquecido: %(user.get_username)s
 #~ msgid "Save extra association"
 #~ msgstr "Guardar associação do extra"
 
-#~ msgid "Manage extras"
-#~ msgstr "Gerir extras"
-
 #~ msgid "Related sales"
 #~ msgstr "Vendas relacionadas"
 
@@ -8869,9 +8837,6 @@ msgstr "O seu nome de utilizador, caso se tenha esquecido: %(user.get_username)s
 #~ msgid "Routines, health information and special instructions help the team prepare care for each dog."
 #~ msgstr "As rotinas, informações de saúde e instruções especiais ajudam a equipa a preparar os cuidados de cada cão."
 
-#~ msgid "Dog hotel"
-#~ msgstr "Hotel canino"
-
 #~ msgid "Overnight stays with the dog's care information available to the team."
 #~ msgstr "Estadias com as informações de cuidados do cão disponíveis para a equipa."
 
@@ -8919,9 +8884,6 @@ msgstr "O seu nome de utilizador, caso se tenha esquecido: %(user.get_username)s
 
 #~ msgid "Contact the team to schedule"
 #~ msgstr "Contacte a equipa para agendar"
-
-#~ msgid "Contact us"
-#~ msgstr "Contacte-nos"
 
 #~ msgid "Our Veterinary"
 #~ msgstr "O Nosso Veterinário"
@@ -9046,3 +9008,3527 @@ msgstr "Ignorar dias de encerramento"
 #: backoffice/calendar_forms.py
 msgid "Select a service"
 msgstr "Selecione um serviço"
+
+msgid "URL identifier"
+msgstr "Identificador no endereço"
+
+msgid "Operational model"
+msgstr "Modelo operacional"
+
+msgid "Default cancellation notice in hours"
+msgstr "Antecedência predefinida de cancelamento (horas)"
+
+msgid "Close on national holidays"
+msgstr "Encerrar nos feriados nacionais"
+
+msgid "Display order"
+msgstr "Ordem de apresentação"
+
+msgid "Choose an operational model"
+msgstr "Escolha um modelo operacional"
+
+msgid "Capacity for this level"
+msgstr "Capacidade deste nível"
+
+msgid "Cancellation notice for this level in hours"
+msgstr "Antecedência de cancelamento deste nível (horas)"
+
+msgid "Available as a standalone purchase"
+msgstr "Disponível para compra independente"
+
+msgid "Visible to customers"
+msgstr "Visível para clientes"
+
+msgid "Discover our spaces"
+msgstr "Conheça os nossos espaços"
+
+msgid "Select a photo to see it in full."
+msgstr "Selecione uma fotografia para a ver por inteiro."
+
+msgid "Hotel exterior"
+msgstr "Hotel exterior"
+
+msgid "Hotel interior"
+msgstr "Hotel interior"
+
+msgid "Family stay"
+msgstr "Estadia familiar"
+
+msgid "View photo: Hotel exterior"
+msgstr "Ver fotografia: Hotel exterior"
+
+msgid "View photo: Hotel interior"
+msgstr "Ver fotografia: Hotel interior"
+
+msgid "View photo: Family stay · 1"
+msgstr "Ver fotografia: Estadia familiar · 1"
+
+msgid "View photo: Family stay · 2"
+msgstr "Ver fotografia: Estadia familiar · 2"
+
+msgid "A dog and handler during a training event"
+msgstr "Um cão e o seu condutor durante uma prova de treino"
+
+msgid "Dogs together outdoors at Olhó Cão"
+msgstr "Cães juntos no espaço exterior do Olhó Cão"
+
+msgid "Invoices and credit notes"
+msgstr "Faturas e notas de crédito"
+
+msgid "Find your hotel, daycare and training documents in one place."
+msgstr "Encontre aqui os documentos do hotel, ATL e treino."
+
+#: activities/templates/activities/documents.html
+msgid "Download PDF"
+msgstr "Descarregar PDF"
+
+#: accounts/billing_identifiers.py
+msgid "Enter the customer's own tax number instead of the generic final-consumer number."
+msgstr "Introduza o NIF do cliente em vez do número genérico de consumidor final."
+
+#: accounts/billing_identifiers.py
+msgid "Enter a valid Portuguese tax number."
+msgstr "Introduza um NIF português válido."
+
+#: hotel/services/billing_identity.py
+msgid "Enter a valid tax number."
+msgstr "Introduza um número de identificação fiscal válido."
+
+#: olhocao/templates/ui/billing_identity.html
+msgid "Correct the billing details"
+msgstr "Corrigir os dados de faturação"
+
+#: accounts/billing_identifiers.py
+msgid "Enter a tax number with its two-letter country code if it is from outside Portugal."
+msgstr "Para um número fiscal estrangeiro, indique também o código de país de duas letras."
+
+#: accounts/billing_identifiers.py
+msgid "Enter a valid phone number. For numbers outside Portugal, include the calling code."
+msgstr "Introduza um número de telefone válido. Para números estrangeiros, inclua o indicativo."
+
+msgid "Credit note"
+msgstr "Nota de crédito"
+
+msgid "Invoice-receipt"
+msgstr "Fatura-recibo"
+
+msgid "Being issued"
+msgstr "Em emissão"
+
+msgid "View credit note"
+msgstr "Ver nota de crédito"
+
+msgid "View invoice-receipt"
+msgstr "Ver fatura-recibo"
+
+msgid "No documents yet"
+msgstr "Ainda não há documentos"
+
+msgid "Invoices and credit notes will appear here after payment or refund."
+msgstr "As faturas e notas de crédito aparecem aqui após o pagamento ou reembolso."
+
+msgid "Hotel invoice-receipt"
+msgstr "Fatura-recibo do hotel"
+
+msgid "Hotel credit note"
+msgstr "Nota de crédito do hotel"
+
+#, python-format
+msgid "Booking #%(number)s"
+msgstr "Reserva n.º %(number)s"
+
+#, python-format
+msgid "Purchase #%(number)s"
+msgstr "Compra n.º %(number)s"
+
+#, python-format
+msgid "Subscription cycle #%(number)s"
+msgstr "Ciclo de subscrição n.º %(number)s"
+
+msgid "Document unavailable"
+msgstr "Documento indisponível"
+
+msgid "Services and prices"
+msgstr "Serviços e preços"
+
+msgid "Customers and dogs"
+msgstr "Clientes e cães"
+
+msgid "Schedule and sessions"
+msgstr "Agenda"
+
+msgid "Payments and subscriptions"
+msgstr "Pagamentos e subscrições"
+
+msgid "Public website"
+msgstr "Site público"
+
+msgid "Manage prices, purchase options and what appears on the website."
+msgstr "Gira os preços, as formas de venda e o que aparece no site."
+
+msgid "Extras"
+msgstr "Extras"
+
+msgid "New service"
+msgstr "Novo serviço"
+
+msgid "Search services or prices"
+msgstr "Pesquisar serviços ou preços"
+
+msgid "Service visibility"
+msgstr "Visibilidade"
+
+msgid "Price and purchase options"
+msgstr "Preço e opções"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Prices include VAT"
+msgstr "Preços com IVA incluído"
+
+msgid "No services to display"
+msgstr "Não há serviços para mostrar"
+
+msgid "Try another name or change the visibility filter."
+msgstr "Experimente outro nome ou altere o filtro."
+
+msgid "TOConline synchronization"
+msgstr "Sincronização com o TOConline"
+
+msgid "On the website"
+msgstr "No site"
+
+msgid "Team only"
+msgstr "Só equipa"
+
+msgid "Overnight stay"
+msgstr "Estadia"
+
+msgid "Timed session"
+msgstr "Sessão com hora"
+
+msgid "Date to be arranged"
+msgstr "Data a combinar"
+
+#, python-format
+msgid "%(count)s service"
+msgid_plural "%(count)s services"
+msgstr[0] "%(count)s serviço"
+msgstr[1] "%(count)s serviços"
+
+msgid "Create extra"
+msgstr "Criar extra"
+
+msgid "Review extra"
+msgstr "Rever extra"
+
+msgid "Create extras and choose which reservations can include them."
+msgstr "Crie extras e escolha em que reservas os tutores os podem acrescentar."
+
+msgid "Set one price and choose the reservations that can include this extra."
+msgstr "Defina o preço e em que reservas este extra pode aparecer."
+
+msgid "Where it will appear"
+msgstr "Onde vai aparecer"
+
+msgid "Whole service"
+msgstr "Todo o serviço"
+
+msgid "Price in all reservations"
+msgstr "Preço em todas as reservas"
+
+msgid "This extra can be assigned to reservations later."
+msgstr "Pode associar este extra a reservas mais tarde."
+
+msgid "VAT included"
+msgstr "IVA incluído"
+
+msgid "Back to editing"
+msgstr "Voltar à edição"
+
+msgid "Name and price"
+msgstr "Nome e preço"
+
+msgid "Reservations that can include this extra"
+msgstr "Em que reservas se pode acrescentar?"
+
+msgid "Choose the whole service or select specific levels. The whole service includes every level."
+msgstr "Escolha o serviço completo ou selecione níveis específicos. O serviço completo inclui todos os níveis."
+
+msgid "No services are ready to accept extras."
+msgstr "Nenhum serviço está disponível para receber extras."
+
+msgid "One price per extra"
+msgstr "Um preço por extra"
+
+msgid "Customers can add this extra to the selected reservations. The same price applies in every destination."
+msgstr "Os tutores podem acrescentar este extra às reservas selecionadas. O preço é o mesmo em todos os serviços escolhidos."
+
+msgid "Your other pending selections stay in the extras editor."
+msgstr "As restantes escolhas ficam no editor de extras."
+
+msgid "Name in Portuguese"
+msgstr "Nome em português"
+
+msgid "Name in English (optional)"
+msgstr "Nome em inglês (opcional)"
+
+msgid "A selected destination is no longer available. Review your selection."
+msgstr "Um dos destinos selecionados deixou de estar disponível. Reveja a seleção."
+
+msgid "The catalog group for booking extras must be active and flexible."
+msgstr "O grupo de extras tem de estar ativo e aceitar marcações a combinar."
+
+msgid "Review the extra again before creating it."
+msgstr "Volte a rever o extra antes de o criar."
+
+msgid "The extra could not be created. Check its destinations and try again."
+msgstr "Não foi possível criar o extra. Verifique os destinos e tente novamente."
+
+msgid "Extra created and ready to use in the selected reservations."
+msgstr "Extra criado. Pode acrescentá-lo nas reservas selecionadas."
+
+msgctxt "management extras heading"
+msgid "Optional services"
+msgstr "Extras"
+
+msgctxt "manage the extras of a service"
+msgid "Optional services"
+msgstr "Editar extras"
+
+
+msgid "Extra created. It is ready to assign in the extras editor."
+msgstr "Extra criado. Pode associá-lo no editor de extras."
+
+msgid "Hotel, daycare and dog training in Leiria"
+msgstr "Hotel, ATL e treino canino em Leiria"
+
+msgid "Management tools"
+msgstr "Controlos da gestão"
+
+msgid "Stays table"
+msgstr "Tabela de estadias"
+
+msgid "Subscriptions table"
+msgstr "Tabela de subscrições"
+
+msgid "The customer chooses arrival and departure dates."
+msgstr "O tutor escolhe as datas de chegada e saída."
+
+msgid "The customer chooses a day with available places."
+msgstr "O tutor escolhe um dia com lugares disponíveis."
+
+msgid "The customer chooses a specific time on the calendar."
+msgstr "O tutor escolhe uma hora na agenda."
+
+msgid "The team arranges the appointment with the customer."
+msgstr "A equipa combina a marcação com o tutor."
+
+msgid "Service variant (optional)"
+msgstr "Variante do serviço (opcional)"
+
+msgid "Price or plan name (optional)"
+msgstr "Nome do preço ou plano (opcional)"
+
+msgid "Places available"
+msgstr "Lugares disponíveis"
+
+msgid "How can the customer buy it?"
+msgstr "Como se vende?"
+
+msgid "Who can see it?"
+msgstr "Quem pode ver?"
+
+msgid "Set a weekly schedule now"
+msgstr "Definir um horário semanal agora"
+
+msgid "Select a trainer"
+msgstr "Selecione um treinador"
+
+msgid "Price per night (EUR, VAT included)"
+msgstr "Preço por noite (EUR, IVA incluído)"
+
+msgid "Enter the number of available places."
+msgstr "Indique o número de lugares disponíveis."
+
+msgid "This field is required for this sale format."
+msgstr "Este campo é obrigatório para esta forma de venda."
+
+msgid "This price is below the minimum accepted for online payment."
+msgstr "O preço é inferior ao mínimo aceite para pagamento online."
+
+msgid "This field is required for a weekly schedule."
+msgstr "Este campo é obrigatório para criar o horário semanal."
+
+msgid "None of these weekdays occur in the selected dates."
+msgstr "Nenhum dos dias da semana ocorre no período selecionado."
+
+msgid "Review the service again before creating it."
+msgstr "Reveja o serviço antes de o criar."
+
+msgid "The service could not be created. Check the details and try again."
+msgstr "Não foi possível criar o serviço. Verifique os dados e tente novamente."
+
+msgid "Service and first price created."
+msgstr "Serviço e primeiro preço criados."
+
+msgid "Set how customers book and add the first price."
+msgstr "Escolha como se reserva e adicione o primeiro preço."
+
+msgid "Review new service"
+msgstr "Rever novo serviço"
+
+msgid "Creation steps"
+msgstr "Passos para criar o serviço"
+
+msgid "Type of booking"
+msgstr "Forma de reserva"
+
+msgid "Service and price"
+msgstr "Serviço e preço"
+
+msgid "How is it booked?"
+msgstr "Como se reserva?"
+
+msgid "Advanced creation"
+msgstr "Criação avançada"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Service variant"
+msgstr "Variante do serviço"
+
+msgid "The weekly schedule is saved. Generate sessions from the calendar when you want to open places."
+msgstr "O horário semanal fica guardado. Gere sessões na Agenda quando quiser abrir vagas."
+
+msgid "Create sessions in the calendar to open places for bookings."
+msgstr "Crie sessões na Agenda para abrir vagas para reservas."
+
+msgid "First price"
+msgstr "Primeiro preço"
+
+msgid "per night"
+msgstr "por noite"
+
+msgid "uses"
+msgstr "utilizações"
+
+msgid "uses per week"
+msgstr "utilizações por semana"
+
+msgid "Create service"
+msgstr "Criar serviço"
+
+msgid "Impact on the website"
+msgstr "Efeito no site"
+
+msgid "The service and first price will appear on the public website."
+msgstr "O serviço e o primeiro preço aparecem no site público."
+
+msgid "The service stays in management until you publish a price."
+msgstr "O serviço fica na Gestão até publicar um preço."
+
+msgid "The first price will be queued for TOConline synchronization. Creating it does not charge a customer or issue an invoice."
+msgstr "O primeiro preço fica em fila para sincronizar com o TOConline. A criação do serviço não gera cobranças nem faturas."
+
+msgid "The service could not be created"
+msgstr "Não foi possível criar o serviço"
+
+msgid "Service details"
+msgstr "Dados do serviço"
+
+msgid "You can set a schedule now or create sessions later from the calendar."
+msgstr "Pode definir um horário agora ou criar sessões mais tarde na Agenda."
+
+msgid "Review service"
+msgstr "Rever serviço"
+
+msgid "After creating this service, you can add more prices, plans and variants."
+msgstr "Depois de criar o serviço, pode adicionar preços, planos e variantes."
+
+msgid "Change the booking type"
+msgstr "Alterar a forma de reserva"
+
+msgid "Edit service"
+msgstr "Editar serviço"
+
+msgid "Add variant"
+msgstr "Adicionar variante"
+
+msgid "General prices"
+msgstr "Preços gerais"
+
+msgid "There are no prices or plans yet."
+msgstr "Ainda não há preços ou planos."
+
+msgid "places"
+msgstr "lugares"
+
+#, python-format
+msgid "%(hours)s hours to cancel"
+msgstr "%(hours)s horas de antecedência para cancelar"
+
+msgid "Edit variant"
+msgstr "Editar variante"
+
+msgid "Add price"
+msgstr "Adicionar preço"
+
+msgid "View calendar"
+msgstr "Ver agenda"
+
+msgid "Reservation extras"
+msgstr "Extras na reserva"
+
+msgid "Search customers or dogs"
+msgstr "Pesquisar clientes ou cães"
+
+msgid "Name, dog, email or VAT"
+msgstr "Nome, cão, email ou NIF"
+
+msgid "Find a record by the dog's name or the customer's details."
+msgstr "Encontre uma ficha pelo nome do cão ou pelos dados do tutor."
+
+msgid "Customer directory"
+msgstr "Lista de clientes e cães"
+
+msgid "View all dogs"
+msgstr "Ver todos os cães"
+
+msgid "No dogs registered"
+msgstr "Sem cães registados"
+
+msgid "Try another name or change the account status filter."
+msgstr "Experimente outro nome ou altere o filtro da conta."
+
+msgid "New booking"
+msgstr "Nova reserva"
+
+msgid "Contact and billing details"
+msgstr "Contactos e dados de faturação"
+
+msgid "Starting on"
+msgstr "A partir de"
+
+msgid "Check available places and organize upcoming sessions."
+msgstr "Veja os lugares disponíveis e organize as próximas sessões."
+
+msgid "New weekly schedule"
+msgstr "Novo horário semanal"
+
+msgid "Schedule options"
+msgstr "Opções da agenda"
+
+msgid "Show schedule"
+msgstr "Ver agenda"
+
+msgid "No sessions"
+msgstr "Sem sessões"
+
+msgid "Saving generates the missing sessions in the selected period. Existing sessions keep their own details."
+msgstr "Ao guardar, são geradas as sessões em falta no período escolhido. As sessões existentes mantêm os seus dados."
+
+msgid "Some sessions could not be generated because a trainer is already booked. Review the weekly schedule to resolve overlaps."
+msgstr "Algumas sessões não foram geradas porque um treinador já tem marcações nesse horário. Reveja o horário semanal para resolver as sobreposições."
+
+#, python-format
+msgid "%(count)s place available"
+msgid_plural "%(count)s places available"
+msgstr[0] "%(count)s vaga"
+msgstr[1] "%(count)s vagas"
+
+#, python-format
+msgid "Free places %(free)s/%(capacity)s"
+msgstr "Vagas livres %(free)s/%(capacity)s"
+
+msgid "All scheduled services"
+msgstr "Todos os serviços com agenda"
+
+msgid "Review your purchase"
+msgstr "Reveja a sua compra"
+
+msgid "Review purchase"
+msgstr "Rever compra"
+
+msgid "You already started this purchase. The amount and terms below are the ones saved for that payment."
+msgstr "Já iniciou esta compra. O valor e as condições abaixo são os que ficaram registados para esse pagamento."
+
+msgid "Its payment link expires on %(expiry)s."
+msgstr "O link de pagamento expira em %(expiry)s."
+
+msgid "Total per billing cycle"
+msgstr "Total por ciclo de faturação"
+
+msgid "Total to pay"
+msgstr "Total a pagar"
+
+msgid "Automatic renewal"
+msgstr "Renovação automática"
+
+msgid "Notice to cancel a session"
+msgstr "Prazo para cancelar uma sessão"
+
+msgid "Current catalog price: %(price)s %(currency)s."
+msgstr "Preço atual de catálogo: %(price)s %(currency)s."
+
+msgid "Review the final amount and terms after selecting a dog."
+msgstr "Reveja o valor final e as condições depois de selecionar o cão."
+
+msgid "Start a new purchase review"
+msgstr "Iniciar uma nova revisão da compra"
+
+msgid "Update review"
+msgstr "Atualizar resumo"
+
+msgid "You can stop automatic renewal in your customer area. Any access already paid for remains available until the end of the current period, subject to existing access restrictions."
+msgstr "Pode parar a renovação automática na sua área de cliente. O acesso já pago mantém-se até ao fim do período em curso, sujeito às restrições aplicáveis."
+
+msgid "This is a one-time payment."
+msgstr "Este pagamento é único."
+
+msgid "You will pay securely with Easypay. Your receipt will appear under"
+msgstr "O pagamento é efetuado em segurança através da Easypay. O recibo fica disponível em"
+
+msgid "after payment is confirmed."
+msgstr "depois da confirmação do pagamento."
+
+msgid "I accept the"
+msgstr "Aceito os"
+
+msgid "Confirm and continue to Easypay"
+msgstr "Confirmar e continuar para a Easypay"
+
+msgid "Cancel authorisation"
+msgstr "Cancelar autorização"
+
+msgid "This closes the pending subscription. You can start a new one later."
+msgstr "Isto encerra a subscrição pendente. Pode iniciar outra mais tarde."
+
+msgid "Your subscription will stop renewing. Your current paid access ends on %(end)s. Stopping renewal does not request a refund."
+msgstr "A subscrição deixa de renovar. O acesso já pago termina em %(end)s. Esta ação não solicita um reembolso."
+
+msgid "This stops future renewals. It does not restore access or request a refund."
+msgstr "Esta ação para as renovações futuras. O estado do acesso mantém-se e não é solicitado um reembolso."
+
+msgid "The pending subscription authorisation was cancelled."
+msgstr "A autorização pendente da subscrição foi cancelada."
+
+msgid "Automatic refund for this cancellation: %(amount)s €"
+msgstr "Reembolso automático deste cancelamento: %(amount)s €"
+
+msgid "The configured policy is %(percentage)s%% of the captured payment of %(captured)s €."
+msgstr "A política prevê %(percentage)s%% do pagamento cobrado de %(captured)s €."
+
+msgid "Previous confirmed or pending refund requests account for %(previous)s €."
+msgstr "Os pedidos de reembolso anteriores, confirmados ou pendentes, totalizam %(previous)s €."
+
+msgid "The finance team must review the remaining refund. Confirming the cancellation will not submit a new automatic refund."
+msgstr "A equipa financeira vai analisar o reembolso restante. Ao confirmar, cancela a reserva e deixa o reembolso para análise."
+
+msgid "Any open payment link will be closed. There is no captured amount to refund."
+msgstr "Os links de pagamento em aberto serão encerrados. Não foi cobrado nenhum valor a reembolsar."
+
+msgid "The stay and its extras will be cancelled. You can follow the refund and its documents in the booking details."
+msgstr "A estadia e os extras serão cancelados. Pode acompanhar o reembolso e consultar os documentos nos detalhes da reserva."
+
+msgid "Pay by %(expiry)s using this link. The booking is confirmed after Easypay confirms the payment."
+msgstr "Pague até %(expiry)s através deste link. A reserva é confirmada quando a Easypay confirmar o pagamento."
+
+msgid "Easypay will show the payment deadline when the link is created. The booking is confirmed after payment."
+msgstr "A Easypay indica o prazo de pagamento quando o link é criado. A reserva é confirmada após o pagamento."
+
+msgid "This link keeps the amount saved when it was created."
+msgstr "Este link mantém o valor registado quando foi criado."
+
+msgid "After payment, your receipt is available in the booking details."
+msgstr "Depois de pagar, pode consultar o recibo nos detalhes da reserva."
+
+msgid "The promotion covers the entire booking. Confirmation requires no payment."
+msgstr "A promoção cobre a totalidade da reserva. Pode confirmá-la sem efetuar um pagamento."
+
+msgid "This is a one-time payment through Easypay. Your stay is confirmed after payment and your receipt is available in the booking details."
+msgstr "O pagamento é único e efetuado pela Easypay. A estadia é confirmada após o pagamento e o recibo fica disponível nos detalhes da reserva."
+
+msgid "You can cancel online up to seven days before check-in under the refund policy."
+msgstr "Pode cancelar online até sete dias antes da entrada, de acordo com a política de reembolso."
+
+msgid "Review the current price and terms before continuing."
+msgstr "Reveja o preço e as condições atuais antes de continuar."
+
+msgid "The price or terms changed. Review the updated booking before continuing."
+msgstr "O preço ou as condições mudaram. Reveja a reserva atualizada antes de continuar."
+
+msgid "The discount changed. Review the updated booking before continuing."
+msgstr "O desconto mudou. Reveja a reserva atualizada antes de continuar."
+
+msgid "The amount or terms changed. Review the current payment before continuing."
+msgstr "O valor ou as condições mudaram. Reveja o pagamento atual antes de continuar."
+
+msgid "The payment or refund changed. Review the cancellation before continuing."
+msgstr "O pagamento ou o reembolso mudou. Reveja o cancelamento antes de continuar."
+
+msgid "Review the cancellation before continuing."
+msgstr "Reveja o cancelamento antes de continuar."
+
+msgid "The refund requires financial review."
+msgstr "O reembolso requer análise da equipa financeira."
+
+msgid "This purchase confirmation has expired."
+msgstr "A confirmação desta compra expirou."
+
+msgid "This payment link has expired. Open a new purchase to continue."
+msgstr "Este link de pagamento expirou. Inicie uma nova compra para continuar."
+
+msgid "The price or terms changed. Review the updated purchase."
+msgstr "O preço ou as condições mudaram. Reveja a compra atualizada."
+
+msgid "Accept the terms to continue to payment."
+msgstr "Aceite as condições para continuar para o pagamento."
+
+msgid "This purchase has already been processed."
+msgstr "Esta compra já foi processada."
+
+msgid "This payment is no longer available."
+msgstr "Este pagamento deixou de estar disponível."
+
+#, python-format
+msgid "%(days)s day after payment"
+msgid_plural "%(days)s days after payment"
+msgstr[0] "%(days)s dia após o pagamento"
+msgstr[1] "%(days)s dias após o pagamento"
+
+#, python-format
+msgid "At least %(hours)s hour before the session"
+msgid_plural "At least %(hours)s hours before the session"
+msgstr[0] "Pelo menos %(hours)s hora antes da sessão"
+msgstr[1] "Pelo menos %(hours)s horas antes da sessão"
+
+msgid "Includes a discount of %(discount)s €."
+msgstr "Inclui um desconto de %(discount)s €."
+
+msgid "I confirm the customer accepted the"
+msgstr "Confirmo que o cliente aceitou os"
+
+msgid "The booking was cancelled and the refund was requested."
+msgstr "A reserva foi cancelada e foi solicitado o reembolso."
+
+msgid "The booking was cancelled."
+msgstr "A reserva foi cancelada."
+
+
+#, python-format
+msgid "%(count)s in total"
+msgstr "%(count)s no total"
+
+#, python-format
+msgid "%(count)s per customer"
+msgstr "%(count)s por cliente"
+
+#, python-format
+msgid "%(reserved)s reserved"
+msgid_plural "%(reserved)s reserved"
+msgstr[0] "%(reserved)s reservada"
+msgstr[1] "%(reserved)s reservadas"
+
+#, python-format
+msgid "%(total)s code"
+msgid_plural "%(total)s codes"
+msgstr[0] "%(total)s código"
+msgstr[1] "%(total)s códigos"
+
+#, python-format
+msgid "%(used)s of %(total)s uses"
+msgstr "%(used)s de %(total)s utilizações"
+
+#, python-format
+msgid "%(used)s use"
+msgid_plural "%(used)s uses"
+msgstr[0] "%(used)s utilização"
+msgstr[1] "%(used)s utilizações"
+
+msgid "Activate code"
+msgstr "Ativar código"
+
+msgid "Add-on within a booking"
+msgstr "Extra numa reserva"
+
+msgid "Advanced conditions"
+msgstr "Condições avançadas"
+
+msgid "After discount"
+msgstr "Depois do desconto"
+
+msgid "An order made up entirely of eligible items."
+msgstr "Uma compra composta apenas por artigos elegíveis."
+
+msgid "Applies to eligible accommodation nights."
+msgstr "Aplica-se às noites de alojamento elegíveis."
+
+msgid "Applies to every billing cycle of the new contract, including renewals."
+msgstr "Aplica-se a todos os ciclos do novo contrato, incluindo as renovações."
+
+msgid "Applies to the extra added to a reservation, such as a bath during a stay."
+msgstr "Aplica-se ao extra acrescentado à reserva, como um banho durante a estadia."
+
+msgid "Applies to the purchase of a bundle of visits."
+msgstr "Aplica-se à compra do conjunto de utilizações."
+
+msgid "Available for new purchases"
+msgstr "Disponível para novas compras"
+
+msgid "Before discount"
+msgstr "Antes do desconto"
+
+msgid "Campaign name"
+msgstr "Nome da campanha"
+
+msgid "Changes apply to new purchases. Existing reservations and contracts keep their agreed discount."
+msgstr "As alterações aplicam-se a novas compras. As reservas e os contratos já existentes mantêm o desconto acordado."
+
+msgid "Check the discount details"
+msgstr "Verifique os dados do desconto"
+
+msgid "Check the highlighted fields before continuing."
+msgstr "Verifique os campos assinalados antes de continuar."
+
+msgid "Code and value"
+msgstr "Código e valor"
+
+msgid "Code validity"
+msgstr "Validade do código"
+
+msgid "Confirm activation"
+msgstr "Confirmar ativação"
+
+msgid "Confirm deactivation"
+msgstr "Confirmar desativação"
+
+msgid "Create a code customers can use at checkout."
+msgstr "Crie um código que os clientes possam usar ao finalizar a compra."
+
+msgid "Create discount"
+msgstr "Criar desconto"
+
+msgid "Create your first discount"
+msgstr "Criar o primeiro desconto"
+
+msgid "Current status"
+msgstr "Estado atual"
+
+msgid "Deactivate code"
+msgstr "Desativar código"
+
+msgid "Edit discount"
+msgstr "Editar desconto"
+
+#, python-format
+msgid "Edit discount %(code)s"
+msgstr "Editar desconto %(code)s"
+
+msgid "Eligible prices and add-ons"
+msgstr "Preços e extras elegíveis"
+
+msgid "Eligible purchases"
+msgstr "Compras elegíveis"
+
+msgid "Eligible service dates"
+msgstr "Datas elegíveis do serviço"
+
+msgid "Enabled"
+msgstr "Ativo"
+
+msgid "Find discounts"
+msgstr "Pesquisar descontos"
+
+msgid "For an individual exception, open the pending hotel booking and choose Adjust final price. The reason is saved in the booking history."
+msgstr "Para uma exceção individual, abra a reserva de hotel pendente e escolha «Ajustar preço final». O motivo fica no histórico da reserva."
+
+msgid "For example, discount a bath only when added to a hotel stay."
+msgstr "Por exemplo, desconto num banho apenas quando incluído numa estadia de hotel."
+
+msgid "For example, one day of daycare or one training session."
+msgstr "Por exemplo, um dia de ATL ou uma aula de treino."
+
+#, python-format
+msgid "From %(date)s"
+msgstr "Desde %(date)s"
+
+msgid "Hotel stay"
+msgstr "Estadia de hotel"
+
+msgid "Leave blank to include all services in the selected channels."
+msgstr "Deixe em branco para incluir todos os serviços dos canais selecionados."
+
+msgid "Leave these fields empty for all customers and dogs. Selected conditions apply together."
+msgstr "Deixe os campos em branco para incluir todos os clientes e cães. As condições selecionadas aplicam-se em conjunto."
+
+msgid "Main services for discounted add-ons"
+msgstr "Serviços principais quando se desconta um extra"
+
+msgid "Manage promotion codes, eligibility and usage limits."
+msgstr "Gira códigos promocionais, condições e limites de utilização."
+
+msgid "Manual price adjustment"
+msgstr "Ajuste manual de preço"
+
+msgid "New discount"
+msgstr "Novo desconto"
+
+msgid "No changes recorded."
+msgstr "Ainda não há alterações registadas."
+
+msgid "No date restriction"
+msgstr "Sem restrição de datas"
+
+msgid "No discounts found"
+msgstr "Não foram encontrados descontos"
+
+msgid "Price example"
+msgstr "Exemplo de preço"
+
+msgid "Promotion codes"
+msgstr "Códigos promocionais"
+
+msgid "Review discount"
+msgstr "Rever desconto"
+
+msgid "Save discount"
+msgstr "Guardar desconto"
+
+msgid "Search to add…"
+msgstr "Pesquisar para adicionar…"
+
+msgid "Service dates and minimum subtotal"
+msgstr "Datas do serviço e subtotal mínimo"
+
+msgid "Service dates apply only to hotel stays and dated add-ons. Every night of the stay must fit within the selected dates."
+msgstr "As datas do serviço aplicam-se apenas a estadias de hotel e extras com data. Todas as noites da estadia devem caber no intervalo escolhido."
+
+msgid "Services that receive the discount"
+msgstr "Serviços que recebem o desconto"
+
+msgid "Single purchase"
+msgstr "Compra avulsa"
+
+msgid "Status for new purchases"
+msgstr "Estado para novas compras"
+
+msgid "The agreed discount applies to every billing cycle of the new subscription, including renewals. Editing or disabling the code affects future contracts only."
+msgstr "O desconto acordado aplica-se a todos os ciclos da nova subscrição, incluindo as renovações. Editar ou desativar o código afeta apenas contratos futuros."
+
+msgid "The agreed price applies to every cycle, including renewals."
+msgstr "O preço acordado aplica-se a todos os ciclos, incluindo as renovações."
+
+msgid "This code has no recorded uses."
+msgstr "Este código ainda não tem utilizações registadas."
+
+msgid "This discount changed. Reload the page before editing again."
+msgstr "Este desconto foi alterado. Atualize a página antes de editar novamente."
+
+#, python-format
+msgid "Through %(date)s"
+msgstr "Até %(date)s, inclusive"
+
+msgid "Unlimited uses"
+msgstr "Utilizações ilimitadas"
+
+#, python-format
+msgid "Until %(date)s"
+msgstr "Até %(date)s"
+
+#, python-format
+msgid "Up to %(maximum)s per customer"
+msgstr "Até %(maximum)s por cliente"
+
+msgid "Usage"
+msgstr "Utilizações"
+
+msgid "Usage limits"
+msgstr "Limites de utilização"
+
+msgid "Validity and usage limits"
+msgstr "Validade e limites de utilização"
+
+msgid "Validity controls when the code can be used at checkout. Leave fields blank for no restriction."
+msgstr "A validade indica quando se pode usar o código ao finalizar a compra. Deixe os campos em branco para não restringir."
+
+msgid "Where can customers use it?"
+msgstr "Onde se pode usar?"
+
+msgid "Who can use the code?"
+msgstr "Quem pode usar o código?"
+
+msgid "Active link for a cancelled booking"
+msgstr "Ligação de pagamento ativa numa reserva cancelada"
+
+msgid "Advanced filters"
+msgstr "Filtros avançados"
+
+msgid "All movements"
+msgstr "Todos os movimentos"
+
+msgid "All payments"
+msgstr "Todos os tipos"
+
+msgid "Amount unavailable"
+msgstr "Montante indisponível"
+
+msgid "Billing cycle"
+msgstr "Ciclo de cobrança"
+
+msgid "Clear a filter or search a different name or reference."
+msgstr "Limpe um filtro ou pesquise outro nome ou referência."
+
+msgid "Clear advanced filters"
+msgstr "Limpar filtros avançados"
+
+msgid "Customer, dog, service or reference"
+msgstr "Cliente, cão, serviço ou referência"
+
+msgid "Details"
+msgstr "Detalhes"
+
+msgid "Document failed"
+msgstr "Erro na emissão do documento"
+
+msgid "Document pending"
+msgstr "Documento pendente"
+
+msgid "Fiscal document missing"
+msgstr "Documento fiscal em falta"
+
+msgid "Fiscal documents to review"
+msgstr "Documentos fiscais a rever"
+
+msgid "Fiscal submission needs verification"
+msgstr "Emissão fiscal por verificar"
+
+msgid "Movement"
+msgstr "Movimento"
+
+msgid "Needs attention"
+msgstr "Requer atenção"
+
+msgid "No payments match these filters"
+msgstr "Nenhum pagamento corresponde a estes filtros"
+
+msgid "Payment link error"
+msgstr "Erro no envio da ligação de pagamento"
+
+msgid "Payment link not sent"
+msgstr "Ligação de pagamento por enviar"
+
+msgid "Payment register"
+msgstr "Movimentos"
+
+msgid "Payment views"
+msgstr "Vistas de pagamentos"
+
+msgid "Payments"
+msgstr "Pagamentos"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Refunds"
+msgstr "Reembolsos"
+
+msgid "Review charges, refunds and fiscal documents in one place."
+msgstr "Consulte cobranças, reembolsos e documentos fiscais."
+
+msgid "Search payments"
+msgstr "Pesquisar pagamentos"
+
+msgid "Submission needs verification"
+msgstr "Envio por verificar"
+
+msgid "View payments"
+msgstr "Ver pagamentos"
+
+#, python-format
+msgid "%(counter)s movement"
+msgid_plural "%(counter)s movements"
+msgstr[0] "%(counter)s movimento"
+msgstr[1] "%(counter)s movimentos"
+
+msgid "Past deadline, awaiting confirmation"
+msgstr "Prazo ultrapassado, aguarda confirmação"
+
+msgid "Payment awaiting confirmation for a cancelled booking"
+msgstr "Pagamento por confirmar numa reserva cancelada"
+
+msgid "Billing details"
+msgstr "Dados de faturação"
+
+msgid "Billing name"
+msgstr "Nome para faturação"
+
+msgid "Tax identification number (NIF)"
+msgstr "Número de identificação fiscal (NIF)"
+
+msgid "Not provided"
+msgstr "Não indicado"
+
+msgid "This existing payment has no saved billing details. The receipt may require a review by our team."
+msgstr "Este pagamento não tem dados de faturação guardados. A emissão do recibo pode requerer análise da nossa equipa."
+
+msgid "Payment received after discount became unavailable"
+msgstr "Pagamento recebido após o desconto ficar indisponível"
+
+msgid "Promotion use released"
+msgstr "Utilização de código libertada"
+
+msgid "Booking cancelled because the discount changed"
+msgstr "Reserva cancelada por alteração do desconto"
+
+msgid "The original discount has changed."
+msgstr "O desconto original foi alterado."
+
+msgid "The original booking price or service has changed."
+msgstr "O preço ou o serviço original da reserva foi alterado."
+
+msgid "A previous payment is still being verified. Check the booking before retrying."
+msgstr "Um pagamento anterior ainda está a ser verificado. Consulte a reserva antes de tentar novamente."
+
+msgid "The original discount or price is no longer available. Start a new booking to review the current price."
+msgstr "O desconto ou o preço original já não está disponível. Inicie uma nova reserva para rever o preço atual."
+
+#, python-format
+msgid "Discount no longer available for booking #%(booking_id)s"
+msgstr "Desconto indisponível para a reserva n.º %(booking_id)s"
+
+msgid "Payment arrived after the original discount became unavailable. The booking was cancelled. Start a new booking to review the current price."
+msgstr "O pagamento chegou depois de o desconto original ficar indisponível. A reserva foi cancelada. Inicie uma nova reserva para rever o preço atual."
+
+msgid "Your payment is awaiting confirmation. Wait for the payment service before paying again. If you have already paid, contact us to check your booking."
+msgstr "O seu pagamento aguarda confirmação. Aguarde pela confirmação do serviço de pagamento antes de voltar a pagar. Se já pagou, contacte-nos para verificarmos a reserva."
+
+msgid "Check payment status"
+msgstr "Verificar estado do pagamento"
+
+msgid "Olhó Cão · Leiria"
+msgstr "Olhó Cão · Leiria"
+
+msgid "A stay for your dog"
+msgstr "Uma estadia para o seu cão"
+
+msgid "Discover the hotel and choose the accommodation for your dog's stay."
+msgstr "Conheça o hotel e escolha o alojamento para a estadia do seu cão."
+
+msgid "Accommodation options"
+msgstr "Opções de alojamento"
+
+msgid "Accommodation options are being updated."
+msgstr "As opções de alojamento estão a ser atualizadas."
+
+msgid "See hotel"
+msgstr "Ver hotel"
+
+msgid "See daycare and training"
+msgstr "Ver ATL e treino"
+
+msgid "Review payment"
+msgstr "Rever pagamento"
+
+msgid "1 day"
+msgstr "1 dia"
+
+msgid "1 session"
+msgstr "1 sessão"
+
+msgid "Services heading"
+msgstr "Cabeçalho dos serviços"
+
+msgid "Testimonials heading"
+msgstr "Cabeçalho dos testemunhos"
+
+msgid "Intro, history and facilities"
+msgstr "Apresentação, história e instalações"
+
+msgid "Contact page introduction"
+msgstr "Apresentação da página de contactos"
+
+msgid "Pricing page introduction"
+msgstr "Apresentação do preçário"
+
+msgid "Featured services"
+msgstr "Serviços em destaque"
+
+msgid "Contacts and hours"
+msgstr "Contactos e horários"
+
+msgid "Footer"
+msgstr "Rodapé"
+
+msgid "Edit the text, photos and information customers see on the website."
+msgstr "Edite os textos, as fotografias e as informações que os clientes veem no site."
+
+msgid "View website"
+msgstr "Ver site"
+
+msgid "View page"
+msgstr "Ver página"
+
+msgid "Manage the terms and privacy policy with their effective dates."
+msgstr "Edite os termos e a política de privacidade e indique a data de entrada em vigor."
+
+msgid "Website shortcuts"
+msgstr "Atalhos do site"
+
+msgid "On this page"
+msgstr "Nesta página"
+
+msgid "Services you sell"
+msgstr "Serviços à venda"
+
+msgid "Create services, set prices and manage bookable extras in Services and prices. Use Featured services to choose which cards appear on the homepage."
+msgstr "Crie serviços, defina preços e organize extras em Serviços e preços. Em Serviços em destaque, escolha os cartões que aparecem na página inicial."
+
+msgid "All settings"
+msgstr "Todas as definições"
+
+msgid "Saved changes appear on the public website immediately."
+msgstr "Ao guardar, as alterações ficam visíveis no site público."
+
+msgid "Information"
+msgstr "Informação"
+
+msgid "Edit content"
+msgstr "Editar conteúdo"
+
+msgid "Image and settings"
+msgstr "Imagem e opções"
+
+msgid "Content settings"
+msgstr "Opções do conteúdo"
+
+msgid "Text in both languages"
+msgstr "Texto nos dois idiomas"
+
+msgid "Choose a JPEG, PNG, GIF or WebP image."
+msgstr "Escolha uma imagem JPEG, PNG, GIF ou WebP."
+
+msgid "This image could not be opened."
+msgstr "Não foi possível abrir esta imagem."
+
+msgid "Selected image"
+msgstr "Imagem selecionada"
+
+msgid "No image selected"
+msgstr "Nenhuma imagem selecionada"
+
+msgid "Preview"
+msgstr "Pré-visualização"
+
+msgid "Preview language"
+msgstr "Idioma da pré-visualização"
+
+msgid "The preview shows your edits. The website updates when you save published content."
+msgstr "Esta pré-visualização mostra as suas alterações. O site é atualizado ao guardar conteúdo publicado."
+
+msgid "Currently published"
+msgstr "Publicado neste momento"
+
+msgid "Currently hidden"
+msgstr "Oculto neste momento"
+
+msgid "Select Published to show this content on the website when you save. Leave it unchecked to keep it hidden."
+msgstr "Selecione Publicado para mostrar o conteúdo no site ao guardar. Deixe a opção por selecionar para o manter oculto."
+
+msgid "Lower order numbers appear first."
+msgstr "Os números mais baixos aparecem primeiro."
+
+msgid "These cards introduce services on the homepage. The catalog controls booking options, prices and extras."
+msgstr "Estes cartões apresentam os serviços na página inicial. As opções de reserva, os preços e os extras são definidos no catálogo."
+
+msgid "Review the highlighted fields before saving."
+msgstr "Reveja os campos assinalados antes de guardar."
+
+msgid "View public page"
+msgstr "Ver página pública"
+
+msgid "Remove uploaded image"
+msgstr "Remover a imagem carregada"
+
+msgid "Accepted formats: JPEG, PNG, GIF or WebP."
+msgstr "Pode carregar JPEG, PNG, GIF ou WebP."
+
+msgid "Public business name"
+msgstr "Nome público da empresa"
+
+msgid "Public email address"
+msgstr "Endereço de email público"
+
+msgid "Main phone number"
+msgstr "Telefone principal"
+
+msgid "Alternative phone number"
+msgstr "Telefone alternativo"
+
+msgid "Street and number"
+msgstr "Rua e número"
+
+msgid "Postcode and town"
+msgstr "Código postal e localidade"
+
+msgid "Google Maps embed URL"
+msgstr "Endereço para incorporar o Google Maps"
+
+msgid "Directions link"
+msgstr "Ligação para as direções"
+
+msgid "Choose a carousel"
+msgstr "Escolher um carrossel"
+
+msgid "Carousel"
+msgstr "Carrossel"
+
+msgid "Button destination"
+msgstr "Destino do botão"
+
+msgid "Choose an icon"
+msgstr "Escolher um ícone"
+
+msgid "No catalog service"
+msgstr "Sem serviço do catálogo"
+
+msgid "Icon"
+msgstr "Ícone"
+
+msgid "Catalog service"
+msgstr "Serviço do catálogo"
+
+msgid "Other website page"
+msgstr "Outra página do site"
+
+msgid "Website link"
+msgstr "Ligação para o site"
+
+msgid "Symbol"
+msgstr "Símbolo"
+
+msgid "Choose a social platform"
+msgstr "Escolher uma rede social"
+
+msgid "Platform"
+msgstr "Plataforma"
+
+msgid "Profile link"
+msgstr "Ligação para o perfil"
+
+#, python-format
+msgid "Position %(order)s"
+msgstr "Posição %(order)s"
+
+#, python-format
+msgid "Up to %(size)s per image."
+msgstr "Até %(size)s por imagem."
+
+
+msgid "Review activity refund"
+msgstr "Rever reembolso da atividade"
+
+msgid "This booking form has expired. Review your selection."
+msgstr "Este formulário de reserva expirou. Reveja a sua seleção."
+
+msgid "The refund is confirmed. Its credit note awaits TOConline verification or financial review."
+msgstr "O reembolso está confirmado. A respetiva nota de crédito aguarda verificação no TOConline ou revisão financeira."
+
+msgid "Open a new form to request a different refund."
+msgstr "Abra um novo formulário para pedir outro reembolso."
+
+msgid "The subscription was found. Check its status in your account."
+msgstr "A subscrição foi encontrada. Consulte o seu estado na sua conta."
+
+msgid "Extra"
+msgstr "Extra"
+
+#, python-format
+msgid "Accommodation unavailable for booking #%(booking_id)s"
+msgstr "Alojamento indisponível para a reserva n.º %(booking_id)s"
+
+msgid "Easypay returned a capture that does not match this refund."
+msgstr "A Easypay devolveu uma captura que não corresponde a este reembolso."
+
+msgid "Easypay returned a capture that does not match this payment."
+msgstr "A Easypay devolveu uma captura que não corresponde a este pagamento."
+
+msgid "Easypay reports a refund that needs review before another refund can be requested."
+msgstr "A Easypay indica um reembolso que deve ser revisto antes de pedir outro."
+
+msgid "Easypay returned an incomplete payment link response."
+msgstr "A Easypay devolveu uma resposta incompleta para a ligação de pagamento."
+
+msgid "Easypay returned a subscription that does not match this purchase."
+msgstr "A Easypay devolveu uma subscrição que não corresponde a esta compra."
+
+msgid "Easypay returned an unrelated subscription."
+msgstr "A Easypay devolveu uma subscrição que não está relacionada com esta compra."
+
+msgid "Payment was received after this purchase closed. Review its automatic refund."
+msgstr "O pagamento foi recebido após o encerramento desta compra. Reveja o respetivo reembolso automático."
+
+msgid "The refund is awaiting confirmation by the payment provider."
+msgstr "O reembolso aguarda confirmação pelo prestador de pagamentos."
+
+msgid "- Select an option -"
+msgstr "— Selecione uma opção —"
+
+msgid "Check or recover this refund"
+msgstr "Verificar ou recuperar este reembolso"
+
+msgid "Choose image"
+msgstr "Escolher imagem"
+
+msgid "The payment is being prepared. Please try again shortly."
+msgstr "O pagamento está a ser preparado. Tente novamente dentro de momentos."
+
+msgid "Easypay has not identified a unique refund. The original request needs confirmation before another can be sent."
+msgstr "A Easypay não identificou um reembolso único. O pedido original tem de ser confirmado antes de enviar outro."
+
+msgid "This refund has already been confirmed."
+msgstr "Este reembolso já foi confirmado."
+
+msgid "The refund was recorded and is awaiting verification by the payment service."
+msgstr "O reembolso foi registado e aguarda verificação pelo serviço de pagamentos."
+
+msgid "Easypay has not confirmed the authorisation link. You can cancel this pending subscription from your account."
+msgstr "A Easypay ainda não confirmou a ligação de autorização. Pode cancelar esta subscrição pendente na sua conta."
+
+msgid "Easypay could not collect this subscription cycle."
+msgstr "A Easypay não conseguiu cobrar este ciclo da subscrição."
+
+msgid "Review the booking details and accept the terms to continue."
+msgstr "Reveja os detalhes da reserva e aceite os termos para continuar."
+
+msgid "Easypay returned a refund that does not match this request."
+msgstr "A Easypay devolveu um reembolso que não corresponde a este pedido."
+
+msgid "Once the provider confirms this refund, all remaining access and credits will be removed and open service requests will be cancelled. This applies even to a partial refund."
+msgstr "Quando o prestador confirmar este reembolso, todo o acesso e créditos restantes serão removidos e os pedidos de serviço em aberto serão cancelados. Isto também se aplica a reembolsos parciais."
+
+msgid "Review refund"
+msgstr "Rever reembolso"
+
+msgid "Confirm refund"
+msgstr "Confirmar reembolso"
+
+#, python-format
+msgid "Payment received without accommodation for booking #%(booking_id)s"
+msgstr "Pagamento recebido sem alojamento para a reserva n.º %(booking_id)s"
+
+msgid "Pending and failed refund requests still reserve their amounts."
+msgstr "Os pedidos de reembolso pendentes ou falhados continuam a reservar os respetivos montantes."
+
+msgid "Easypay has not confirmed the refund status."
+msgstr "A Easypay ainda não confirmou o estado do reembolso."
+
+msgid "The authorisation is still being prepared. Please retry cancellation shortly."
+msgstr "A autorização ainda está a ser preparada. Tente cancelar novamente dentro de momentos."
+
+msgid "Today"
+msgstr "Hoje"
+
+msgid "The payment service returned an invalid subscription cycle response."
+msgstr "O serviço de pagamentos devolveu uma resposta inválida para o ciclo da subscrição."
+
+msgid "The refund needs review or recovery before any new request."
+msgstr "O reembolso precisa de revisão ou recuperação antes de um novo pedido."
+
+msgid "This booking form has expired."
+msgstr "Este formulário de reserva expirou."
+
+msgid "Easypay returned ambiguous authorisations for this purchase."
+msgstr "A Easypay devolveu autorizações ambíguas para esta compra."
+
+msgid "The payment service rejected the request."
+msgstr "O serviço de pagamentos rejeitou o pedido."
+
+msgid "The remaining access, credits and open service requests will stay available under the existing terms."
+msgstr "O acesso, os créditos restantes e os pedidos de serviço em aberto continuarão disponíveis nas condições atuais."
+
+msgid "The credit note becomes available after the provider confirms the refund and TOConline issues it."
+msgstr "A nota de crédito ficará disponível após a confirmação do reembolso pelo prestador e a sua emissão no TOConline."
+
+msgid "Easypay has not confirmed this payment link. A new link is available once the previous one expires."
+msgstr "A Easypay ainda não confirmou esta ligação de pagamento. Estará disponível uma nova ligação quando a anterior expirar."
+
+msgid "Easypay returned ambiguous payments for this purchase."
+msgstr "A Easypay devolveu pagamentos ambíguos para esta compra."
+
+msgid "Another provider contract already exists for this purchase."
+msgstr "Já existe outro contrato do prestador de pagamentos para esta compra."
+
+msgid "Easypay already refunded this capture. Financial review is required."
+msgstr "A Easypay já reembolsou esta captura. É necessária uma revisão financeira."
+
+msgid "Easypay reports an external refund. Financial and fiscal review is required."
+msgstr "A Easypay indica um reembolso externo. É necessária uma revisão financeira e fiscal."
+
+msgid "This payment has no refundable balance available."
+msgstr "Este pagamento não tem saldo disponível para reembolso."
+
+msgid "The provider capture is unavailable for refund."
+msgstr "A captura do prestador não está disponível para reembolso."
+
+msgid "Easypay returned another capture for this purchase. Financial review is required."
+msgstr "A Easypay devolveu outra captura para esta compra. É necessária uma revisão financeira."
+
+msgid "This payment has already been confirmed."
+msgstr "Este pagamento já foi confirmado."
+
+#, python-format
+msgid "A payment arrived after accommodation became unavailable. The booking was cancelled. Check the refund and fiscal documents in the booking: %(booking_url)s"
+msgstr "Foi recebido um pagamento depois de o alojamento ficar indisponível. A reserva foi cancelada. Consulte o reembolso e os documentos fiscais na reserva: %(booking_url)s"
+
+msgid "The payment link is being verified. Check the booking before retrying."
+msgstr "A ligação de pagamento está a ser verificada. Consulte a reserva antes de tentar novamente."
+
+msgid "Easypay returned another contract for this purchase."
+msgstr "A Easypay devolveu outro contrato para esta compra."
+
+msgid "Payment arrived after the accommodation became unavailable. The booking was cancelled and the stay will not go ahead."
+msgstr "O pagamento chegou depois de o alojamento ficar indisponível. A reserva foi cancelada e a estadia não se realizará."
+
+msgid "Unexpected subscription payment received; review its automatic refund."
+msgstr "Foi recebido um pagamento inesperado da subscrição; reveja o respetivo reembolso automático."
+
+msgid "Dog hotel"
+msgstr "Hotel canino"
+
+msgid "Payment received without available accommodation"
+msgstr "Pagamento recebido sem alojamento disponível"
+
+msgid "Back to purchase"
+msgstr "Voltar à compra"
+msgid "Easypay confirmed that this authorisation has closed."
+msgstr "A Easypay confirmou que esta autorização foi encerrada."
+
+msgid "This accommodation is no longer available. Please choose another."
+msgstr "Este alojamento deixou de estar disponível. Escolha outro."
+
+msgid "Please correct the following errors"
+msgstr "Corrija os seguintes erros"
+
+msgid "per night per dog"
+msgstr "por noite e por cão"
+
+#: hotel/templates/hotel/booking_review.html
+#, python-format
+msgid "%(nights)s night"
+msgid_plural "%(nights)s nights"
+msgstr[0] "%(nights)s noite"
+msgstr[1] "%(nights)s noites"
+
+#, python-format
+msgid "Choose %(name)s"
+msgstr "Escolher %(name)s"
+
+msgid "A booking choice is no longer available or is invalid. Review your selection and try again."
+msgstr "Uma opção da reserva deixou de estar disponível ou é inválida. Reveja a sua seleção e tente novamente."
+
+msgid "Created on"
+msgstr "Criado em"
+
+msgid "Checkout link expired on"
+msgstr "A ligação de pagamento expirou em"
+
+msgid "Waiting for payment confirmation"
+msgstr "A aguardar confirmação do pagamento"
+
+msgid "Card authorised"
+msgstr "Cartão autorizado"
+
+msgid "Subscription ended"
+msgstr "Subscrição terminada"
+
+msgid "Credits used"
+msgstr "Créditos utilizados"
+
+msgid "Easypay has not confirmed the payment yet. Check its status here before trying to pay again."
+msgstr "A Easypay ainda não confirmou o pagamento. Verifique aqui o estado antes de tentar pagar novamente."
+
+msgid "Your card is authorised. Access starts after Easypay confirms the first charge."
+msgstr "O seu cartão está autorizado. O acesso começa após a Easypay confirmar a primeira cobrança."
+
+msgid "Easypay has yet to confirm the Multibanco payment. If you have already paid, wait for confirmation before trying again."
+msgstr "A Easypay ainda não confirmou o pagamento por Multibanco. Se já pagou, aguarde a confirmação antes de tentar novamente."
+
+msgid "We could not verify the payment right now. Please try again shortly."
+msgstr "Não foi possível verificar o pagamento agora. Tente novamente dentro de momentos."
+
+msgid "The payment was checked recently. Please try again in a minute."
+msgstr "O pagamento foi verificado recentemente. Tente novamente dentro de um minuto."
+
+msgid "Payment status checked."
+msgstr "Estado do pagamento verificado."
+
+msgid "The previous payment is still being verified. Check its status in your account before starting another purchase."
+msgstr "O pagamento anterior ainda está a ser verificado. Consulte o estado na sua conta antes de iniciar outra compra."
+
+#, python-format
+msgid "%(service_name)s is ready"
+msgstr "%(service_name)s está pronto"
+
+#, python-format
+msgid ""
+"Hello %(name)s,\n"
+"\n"
+"Your service for %(pet_name)s is active. Manage reservations at %(portal_url)s."
+msgstr ""
+"Olá, %(name)s,\n"
+"\n"
+"O serviço para %(pet_name)s está ativo. Pode gerir as reservas em %(portal_url)s."
+
+msgid "Checkout deadline"
+msgstr "Prazo para pagamento"
+
+msgid "Last refunded charge"
+msgstr "Última cobrança reembolsada"
+
+msgid "This booking was already created. Start a new booking to choose new dates."
+msgstr "Esta reserva já foi criada. Inicie uma nova reserva para escolher outras datas."
+
+msgid "Start a new booking"
+msgstr "Iniciar nova reserva"
+
+msgid "Payment under review"
+msgstr "Pagamento em análise"
+
+msgid "Related session"
+msgstr "Sessão associada"
+
+msgid "Cancellation requested on"
+msgstr "Cancelamento solicitado em"
+
+msgid "Booking details"
+msgstr "Detalhes da reserva"
+
+msgid "Booking confirmation"
+msgstr "Confirmação da reserva"
+
+msgid "Reserve a session"
+msgstr "Reservar uma sessão"
+
+msgid "Olhó Cão | Dog care in Leiria"
+msgstr "Olhó Cão | Cuidados caninos em Leiria"
+
+msgid "Hotel, daycare and training for your dog in Leiria."
+msgstr "Hotel, ATL e treino para o seu cão em Leiria."
+
+#, python-format
+msgid "This activity cannot be purchased online because its base price is below the minimum online payment amount of %(minimum)s EUR."
+msgstr "Esta atividade não pode ser comprada online porque o preço base é inferior ao valor mínimo de pagamento online de %(minimum)s EUR."
+
+#, python-format
+msgid "An add-on for daycare or training must cost at least %(minimum)s EUR."
+msgstr "Um serviço adicional de ATL ou treino tem de custar pelo menos %(minimum)s EUR."
+
+msgid "This activity does not have a price in EUR for online payment."
+msgstr "Esta atividade não tem um preço em EUR para pagamento online."
+
+msgid "Add a fiscal exemption reason before publishing."
+msgstr "Indique um motivo de isenção fiscal antes de publicar."
+
+msgid "The article or its destination changed. Review the current details before linking."
+msgstr "O artigo ou o destino mudou. Reveja os dados atuais antes de associar."
+
+msgid "Choose a service"
+msgstr "Escolha um serviço"
+
+msgid "Set a capacity for this service before linking the article."
+msgstr "Defina a lotação deste serviço antes de associar o artigo."
+
+msgid "TOConline article linked to the catalog."
+msgstr "O artigo do TOConline foi associado ao catálogo."
+
+msgid "An activity paid separately needs a price of at least €0.50."
+msgstr "Uma atividade paga em separado tem de custar pelo menos 0,50 €."
+
+msgid "This price uses VAT exemption. Publishing requires an exemption reason in the fiscal record."
+msgstr "Este preço está isento de IVA. A publicação requer um motivo de isenção no registo fiscal."
+
+msgid "Fiscal name"
+msgstr "Nome fiscal"
+
+msgid "Used in TOConline. Leave empty to keep the current fiscal name."
+msgstr "Usado no TOConline. Deixe em branco para manter o nome fiscal atual."
+
+msgid "Use on the website"
+msgstr "Usar no site"
+
+msgid "Review article link"
+msgstr "Rever associação"
+
+msgid "Use an existing TOConline article as a price or plan in your catalog."
+msgstr "Use um artigo do TOConline como preço ou plano no seu catálogo."
+
+msgid "Back to TOConline articles"
+msgstr "Voltar aos artigos do TOConline"
+
+msgid "Website settings to save"
+msgstr "Dados a guardar no site"
+
+msgid "Name in English"
+msgstr "Nome em inglês"
+
+msgid "Yes"
+msgstr "Sim"
+
+msgid "No"
+msgstr "Não"
+
+msgid "The link keeps the existing article, price and VAT in TOConline."
+msgstr "A associação mantém o artigo, o preço e o IVA no TOConline."
+
+msgid "After linking, use Extras to choose which reservations can include this purchase."
+msgstr "Depois de associar, escolha em Extras as reservas que podem incluir esta compra."
+
+msgid "Edit details"
+msgstr "Editar dados"
+
+msgid "Link article"
+msgstr "Associar artigo"
+
+msgid "Review the price and VAT in TOConline before linking this article."
+msgstr "Reveja o preço e o IVA no TOConline antes de associar este artigo."
+
+msgid "Change service"
+msgstr "Mudar serviço"
+
+msgid "Use Extras to choose which reservations can include this purchase."
+msgstr "Em Extras, escolha as reservas que podem incluir esta compra."
+
+msgid "Choose where this article will be used"
+msgstr "Escolha onde vai usar este artigo"
+
+msgid "TOConline article"
+msgstr "Artigo do TOConline"
+
+msgid "Price and VAT were imported from TOConline."
+msgstr "O preço e o IVA foram importados do TOConline."
+
+msgid "SKU"
+msgstr "Código"
+
+msgid "This article can stay in the catalog for review. Publishing requires a fiscal exemption reason."
+msgstr "Pode guardar este artigo oculto. A publicação requer um motivo de isenção fiscal."
+
+msgid "Find imported articles to use on the website and check the status of fiscal versions."
+msgstr "Encontre artigos importados para usar no site e consulte o estado das versões fiscais."
+
+msgid "TOConline articles"
+msgstr "Artigos do TOConline"
+
+msgid "Search by name or code"
+msgstr "Pesquisar por nome ou código"
+
+msgid "Article availability"
+msgstr "Disponibilidade dos artigos"
+
+msgid "Ready to link"
+msgstr "Por associar"
+
+msgid "Article"
+msgstr "Artigo"
+
+msgid "Not available to link"
+msgstr "Indisponível para associação"
+
+msgid "Imported articles"
+msgstr "Artigos importados"
+
+msgid "Price or plan updated."
+msgstr "Preço ou plano atualizado."
+
+msgid "Reservation cancelled because the purchase was refunded and its access was revoked."
+msgstr "Reserva cancelada porque a compra foi reembolsada e o acesso foi revogado."
+
+msgid "Cancel future session reservations and open service requests and remove remaining credits after the refund is confirmed."
+msgstr "Cancelar as reservas de sessões futuras e os pedidos de serviço em aberto e retirar os créditos restantes após a confirmação do reembolso."
+
+msgid "Once the provider confirms this refund, remaining access and credits will be removed. Future session reservations and open service requests under this purchase will be cancelled. This applies even to a partial refund."
+msgstr "Assim que o prestador confirmar este reembolso, o acesso e os créditos restantes serão retirados. As reservas de sessões futuras e os pedidos de serviço em aberto desta compra serão cancelados. Isto aplica-se mesmo a um reembolso parcial."
+
+msgid "Future session reservations currently affected"
+msgstr "Reservas de sessões futuras atualmente afetadas"
+
+msgid "Separately purchased extras retain their own payment and fulfilment status."
+msgstr "Os extras comprados em separado mantêm o seu próprio estado de pagamento e de execução."
+
+msgid "Review the separately purchased extras linked to these cancelled sessions."
+msgstr "Reveja os extras comprados em separado associados a estas sessões canceladas."
+
+msgid "This dog already has a reservation for this session."
+msgstr "Este cão já tem uma reserva para esta sessão."
+
+msgid "The reservations changed while applying the refund. Please try again."
+msgstr "As reservas foram alteradas durante a confirmação do reembolso. Tente novamente."
+
+msgid "Our team is reviewing the refund. No action is required from you."
+msgstr "A nossa equipa está a analisar o reembolso. Não precisa de fazer nada."
+
+msgid "The original refund amount or reference is unavailable."
+msgstr "O valor ou a referência do reembolso original não está disponível."
+
+msgid "Manual refund retry"
+msgstr "Nova tentativa manual de reembolso"
+
+msgid "Review refund retry"
+msgstr "Rever nova tentativa de reembolso"
+
+msgid "Review the original refund. Confirm the amount and reference before retrying."
+msgstr "Reveja o reembolso original. Confirme o valor e a referência antes de tentar novamente."
+
+msgid "Confirm refund retry"
+msgstr "Confirmar nova tentativa de reembolso"
+
+msgid "Reason for retrying the refund"
+msgstr "Motivo da nova tentativa de reembolso"
+
+msgid "The provider refund records conflict. Review them before sending another refund."
+msgstr "Os registos de reembolso do prestador são incompatíveis. Reveja-os antes de enviar outro reembolso."
+
+msgid "This refund review has changed. Open it again before confirming."
+msgstr "A revisão deste reembolso foi alterada. Volte a abri-la antes de confirmar."
+
+msgid "A staff member must provide a reason for retrying."
+msgstr "Um colaborador tem de indicar o motivo da nova tentativa."
+
+msgid "The refund could not be verified. Check its status before trying again."
+msgstr "Não foi possível verificar o reembolso. Consulte o estado antes de voltar a tentar."
+
+msgid "Verify refund status"
+msgstr "Verificar o estado do reembolso"
+
+msgid "Original refund reference"
+msgstr "Referência original do reembolso"
+
+msgid "Provider refund ID to verify"
+msgstr "Identificador de reembolso a verificar no prestador"
+
+msgid "Provider refund reference to verify"
+msgstr "Referência de reembolso a verificar no prestador"
+
+msgid "Easypay must confirm that the previous refund failed. A new attempt uses the amount already reserved for this refund."
+msgstr "A Easypay tem de confirmar a falha do reembolso anterior. A nova tentativa usa o valor já reservado para este reembolso."
+
+msgid "This refund requires manual review."
+msgstr "Este reembolso precisa de revisão manual."
+
+msgid "Easypay reports this payment was already refunded. Financial review is required."
+msgstr "A Easypay indica que o pagamento já foi reembolsado. É necessária uma revisão financeira."
+
+msgid "The subscription change is awaiting Easypay verification."
+msgstr "A alteração à subscrição aguarda confirmação da Easypay."
+
+msgid "A resume is already scheduled for this subscription."
+msgstr "Já está agendada uma retoma para esta subscrição."
+
+msgid "The requested resume was not applied. Easypay confirms billing is inactive."
+msgstr "A retoma pedida não foi aplicada. A Easypay confirma que a cobrança está inativa."
+
+msgid "Easypay still shows billing active. Review and stop the subscription in Easypay."
+msgstr "A Easypay ainda indica que a cobrança está ativa. Reveja e pare a subscrição na Easypay."
+
+msgid "Review the agreement in Easypay, then use Synchronize with Easypay."
+msgstr "Reveja o contrato na Easypay e depois use Sincronizar com a Easypay."
+
+msgid "Review required"
+msgstr "Requer revisão"
+
+msgid "Awaiting verification"
+msgstr "A aguardar confirmação"
+
+msgid "Capture already refunded. Review in Easypay."
+msgstr "Cobrança já devolvida. Reveja na Easypay."
+
+msgid "Unexpected capture. Review the payment and documents."
+msgstr "Cobrança inesperada. Reveja o pagamento e os documentos."
+
+msgid "External refund. Review the payment and fiscal documents."
+msgstr "Reembolso externo. Reveja o pagamento e os documentos fiscais."
+
+msgid "Subscription change"
+msgstr "Alteração à subscrição"
+
+msgid "Capture review"
+msgstr "Revisão da cobrança"
+
+msgid "This code is already in use. Choose a different code."
+msgstr "Este código já está em uso. Escolha outro código."
+
+msgid "Reload this discount before making changes."
+msgstr "Recarregue este desconto antes de o alterar."
+
+msgid "Reload discount"
+msgstr "Recarregar desconto"
+
+msgid "Open the latest form before saving this price or plan."
+msgstr "Abra o formulário atual antes de guardar este preço ou plano."
+
+msgid "This form has already created a price or plan."
+msgstr "Este formulário já criou um preço ou plano."
+
+msgid "This price or plan changed while you were editing. Open the latest version and apply your changes there."
+msgstr "O preço ou plano mudou enquanto o editava. Abra a versão atual e aplique aí as suas alterações."
+
+msgid "The price or plan could not be saved"
+msgstr "Não foi possível guardar o preço ou plano"
+
+msgid "Open the latest form in a new tab"
+msgstr "Abrir o formulário atual num novo separador"
+
+msgid "These fields form the fiscal projection. Once publication starts or the article is used in a transaction, fiscal changes create a new version."
+msgstr "Estes campos definem a projeção fiscal. Depois de iniciada a publicação ou de o artigo ser utilizado numa transação, as alterações fiscais criam uma nova versão."
+
+msgid "The file is invalid or damaged. Please choose another file."
+msgstr "O ficheiro é inválido ou está danificado. Escolha outro ficheiro."
+
+msgid "Payment service unavailable"
+msgstr "Serviço de pagamentos indisponível"
+
+msgid "Payment verification failed"
+msgstr "Falha na verificação do pagamento"
+
+msgid "Could not process notification"
+msgstr "Não foi possível processar a notificação"
+
+msgid "Processing was interrupted"
+msgstr "O processamento foi interrompido"
+
+msgid "Easypay notifications needing attention"
+msgstr "Notificações Easypay a rever"
+
+#, python-format
+msgid "%(counter)s notification requires attention"
+msgid_plural "%(counter)s notifications require attention"
+msgstr[0] "%(counter)s notificação a rever"
+msgstr[1] "%(counter)s notificações a rever"
+
+msgid "Waiting for processing for over 5 minutes"
+msgstr "A aguardar processamento há mais de 5 minutos"
+
+msgid "Automatic retry scheduled"
+msgstr "Nova tentativa automática agendada"
+
+msgid "Review and retry from the server after resolving the cause."
+msgstr "Analise a causa e volte a tentar no servidor depois de a resolver."
+
+#, python-format
+msgid "%(attempts)s attempt"
+msgid_plural "%(attempts)s attempts"
+msgstr[0] "%(attempts)s tentativa"
+msgstr[1] "%(attempts)s tentativas"
+
+msgid "Easypay notifications"
+msgstr "Notificações Easypay"
+
+msgid "Newer notifications"
+msgstr "Notificações mais recentes"
+
+msgid "Earlier notifications"
+msgstr "Notificações anteriores"
+
+msgid "Reference"
+msgstr "Referência"
+
+msgid "Back"
+msgstr "Voltar"
+
+msgid "Enter a valid fiscal country."
+msgstr "Introduza um país fiscal válido."
+
+msgid "The tax number and fiscal country do not match."
+msgstr "O número de identificação fiscal não corresponde ao país fiscal."
+
+msgid "The fiscal country must be present for a foreign tax number."
+msgstr "Indique o país fiscal para um número de identificação fiscal estrangeiro."
+
+#, python-format
+msgid "You requested a password reset for your account at %(site_name)s."
+msgstr "Solicitou a redefinição da palavra-passe da sua conta em %(site_name)s."
+
+#, python-format
+msgid "Your username: %(username)s"
+msgstr "O seu nome de utilizador: %(username)s"
+
+msgid "Your payment is under review. Do not pay again. Contact our team with your booking number."
+msgstr "Pagamento em análise. Não volte a pagar. Contacte a equipa com o número da reserva."
+
+msgid "TOConline validation rejections"
+msgstr "Rejeições de validação do TOConline"
+
+msgid "An administrator must confirm that TOConline issued no document before authorizing a retry."
+msgstr "Um administrador tem de confirmar que o TOConline não emitiu o documento antes de autorizar uma nova tentativa."
+
+msgid "View rejection history"
+msgstr "Ver histórico de rejeições"
+
+msgid "Earlier rejections"
+msgstr "Rejeições anteriores"
+msgid "The fiscal amount cannot be expressed with this settlement precision."
+msgstr "O valor fiscal não pode ser representado com a precisão de desconto disponível."
+
+msgid "Enter a valid date/time."
+msgstr "Introduza uma data e hora válidas."
+
+msgid "The session time cannot change after attendance or a late cancellation is recorded."
+msgstr "A hora da sessão não pode ser alterada depois de registada uma presença ou um cancelamento tardio."
+
+msgid "The new time falls outside the paid access period for an existing reservation."
+msgstr "A nova hora fica fora do período de acesso pago de uma reserva existente."
+
+msgid "The new time exceeds the weekly subscription limit for an existing reservation."
+msgstr "A nova hora ultrapassa o limite semanal da subscrição de uma reserva existente."
+
+msgid "The new time overlaps another reservation for a dog booked in this activity."
+msgstr "A nova hora sobrepõe-se a outra reserva de um cão inscrito nesta atividade."
+
+msgid "This reservation is linked to a service that has ended."
+msgstr "Esta reserva está associada a um serviço que terminou."
+
+msgid "A payment dispute blocks attendance for this reservation."
+msgstr "Uma contestação de pagamento impede a presença nesta reserva."
+
+msgid "This reservation is on hold. Contact the team before attending."
+msgstr "Esta reserva está suspensa. Contacte a equipa antes de comparecer."
+
+msgid "This reservation is on hold while the subscription is suspended."
+msgstr "Esta reserva está suspensa enquanto a subscrição estiver suspensa."
+
+msgid "This reservation was on hold when the session started."
+msgstr "Esta reserva estava suspensa quando a sessão começou."
+
+msgid "This dog already has an overlapping reservation for this activity."
+msgstr "Este cão já tem uma reserva sobreposta para esta atividade."
+
+msgid "Reservation cancelled because the subscription ended immediately."
+msgstr "Reserva cancelada porque a subscrição terminou imediatamente."
+
+#, python-format
+msgid "Your subscription for %(pet)s has ended. The following reservations were cancelled:\n\n%(sessions)s"
+msgstr "A subscrição de %(pet)s terminou. As seguintes reservas foram canceladas:\n\n%(sessions)s"
+
+msgid "Separately purchased extras remain on your account. Contact the team to arrange what happens next."
+msgstr "Os extras comprados separadamente permanecem na sua conta. Contacte a equipa para combinar os próximos passos."
+
+msgid "Reservations cancelled after subscription termination"
+msgstr "Reservas canceladas após o fim da subscrição"
+
+msgid "Reservation cancelled"
+msgstr "Reserva cancelada"
+
+msgid "Confirm a schedule that spans more than one year."
+msgstr "Confirme um horário que abrange mais de um ano."
+
+msgid "This session changed while you were editing. Reload and try again."
+msgstr "Esta sessão foi alterada enquanto a editava. Recarregue a página e tente novamente."
+
+msgid "Another session in this series already starts at that time."
+msgstr "Outra sessão desta série já começa a essa hora."
+
+#, python-format
+msgid "Planned sessions before closures: %(count)s."
+msgstr "Sessões previstas antes dos encerramentos: %(count)s."
+
+msgid "An active schedule generates missing sessions on save. Deactivating it keeps existing sessions and reservations."
+msgstr "Ao guardar um horário ativo, as sessões em falta são criadas. A desativação mantém as sessões e reservas existentes."
+
+msgid "Existing reservations stay on hold until access is restored. Check with the customer before the session."
+msgstr "As reservas existentes permanecem suspensas até o acesso ser restabelecido. Confirme com o cliente antes da sessão."
+
+msgid "These reservations are linked to a service that has ended."
+msgstr "Estas reservas estão associadas a um serviço que terminou."
+
+msgid "Separate extras to review with the customer"
+msgstr "Extras separados a rever com o cliente"
+
+#, python-format
+msgid "Extra #%(id)s"
+msgstr "Extra n.º %(id)s"
+
+msgid "Confirm immediate termination"
+msgstr "Confirmar fim imediato"
+
+msgid "Affected reservations"
+msgstr "Reservas afetadas"
+
+msgid "Future reservations will be cancelled when Easypay confirms termination. Sessions already started will stay in the history."
+msgstr "As reservas futuras serão canceladas quando a Easypay confirmar o fim da subscrição. As sessões já iniciadas permanecem no histórico."
+
+msgid "There are no future reservations on this subscription."
+msgstr "Não há reservas futuras nesta subscrição."
+
+msgid "Review separately purchased extras with the customer. Termination leaves those purchases and refunds unchanged."
+msgstr "Reveja com o cliente os extras comprados separadamente. O fim da subscrição não altera essas compras nem os respetivos reembolsos."
+
+msgid "Back to subscription"
+msgstr "Voltar à subscrição"
+
+msgid "The booking dates are unchanged."
+msgstr "As datas da reserva mantêm-se inalteradas."
+
+msgid "The new dates are outside the supported range."
+msgstr "As novas datas estão fora do intervalo permitido."
+
+msgid "One of the selected dogs already has a booking for these nights."
+msgstr "Um dos cães selecionados já tem uma reserva para estas noites."
+
+msgid "This booking changed while you were editing. Reload it to review the current dates."
+msgstr "Esta reserva foi alterada enquanto a editava. Recarregue-a para rever as datas atuais."
+
+msgid "Choose dates within the original promotion period to keep this booking price."
+msgstr "Escolha datas dentro do período original da promoção para manter este preço."
+
+msgid "Reload booking dates"
+msgstr "Recarregar datas da reserva"
+
+#, python-format
+msgid "Eligible nights for the promotion run from %(first_night)s to %(last_night)s, inclusive."
+msgstr "As noites elegíveis para a promoção vão de %(first_night)s a %(last_night)s, inclusive."
+
+#, python-format
+msgid "The first eligible night for the promotion is %(first_night)s."
+msgstr "A primeira noite elegível para a promoção é %(first_night)s."
+
+#, python-format
+msgid "The last eligible night for the promotion is %(last_night)s."
+msgstr "A última noite elegível para a promoção é %(last_night)s."
+
+#, python-format
+msgid "Eligible cancellations refund %(percentage)s%% of the amount paid."
+msgstr "Os cancelamentos elegíveis dão direito ao reembolso de %(percentage)s%% do valor pago."
+
+msgid "This image is invalid, damaged or too large to process safely."
+msgstr "A imagem é inválida, está danificada ou é demasiado grande para ser processada em segurança."
+
+msgid "This image is too large. Check the allowed upload size."
+msgstr "A imagem ultrapassa o tamanho máximo permitido."
+
+msgid "WebP support is unavailable on the server. Please contact the team."
+msgstr "O servidor não suporta WebP. Contacte a equipa."
+
+msgid "Please correct the orientation of this WebP image before uploading it."
+msgstr "Corrija a orientação desta imagem WebP antes de a carregar."
+
+#, python-format
+msgid "%(count)s future reservation cancelled."
+msgid_plural "%(count)s future reservations cancelled."
+msgstr[0] "%(count)s reserva futura cancelada."
+msgstr[1] "%(count)s reservas futuras canceladas."
+
+msgid "Reload session details"
+msgstr "Recarregar detalhes da sessão"
+
+msgid "The booking cannot be changed while its payment is under review."
+msgstr "A reserva não pode ser alterada enquanto o pagamento estiver em análise."
+
+msgid "The booking was cancelled. Your payment is still under review."
+msgstr "A reserva foi cancelada. O pagamento continua em análise."
+
+msgid "You can cancel now. The finance team must review your payment, and this cancellation will not submit an automatic refund."
+msgstr "Pode cancelar agora. A equipa financeira terá de analisar o pagamento. Este cancelamento não inicia um reembolso automático."
+
+msgid "Go to payment register"
+msgstr "Ir para o registo de pagamentos"
+
+msgid "Bad request"
+msgstr "Pedido inválido"
+
+msgid "We could not understand this request."
+msgstr "Não foi possível compreender este pedido."
+
+msgid "Access unavailable"
+msgstr "Acesso indisponível"
+
+msgid "You do not have permission to view this page."
+msgstr "Não tem permissão para ver esta página."
+
+msgid "Page not found"
+msgstr "Página não encontrada"
+
+msgid "This page is unavailable or may have moved."
+msgstr "Esta página não está disponível ou pode ter sido movida."
+
+msgid "Something went wrong"
+msgstr "Ocorreu um problema"
+
+msgid "We could not complete your request. Please contact the team if the problem continues."
+msgstr "Não foi possível concluir o pedido. Contacte a equipa se o problema continuar."
+
+msgid "Security check needed"
+msgstr "É necessária uma verificação de segurança"
+
+msgid "The security check expired or could not be completed. Reopen the page to continue."
+msgstr "A verificação de segurança expirou ou não pôde ser concluída. Abra novamente a página para continuar."
+
+msgid "Before paying again, check your account for the payment status."
+msgstr "Antes de voltar a pagar, consulte o estado do pagamento na sua conta."
+
+msgid "Helpful links"
+msgstr "Ligações úteis"
+
+msgid "Contact us"
+msgstr "Contacte-nos"
+
+msgid "This reason is emailed to affected customers and kept in the operational audit history."
+msgstr "Este motivo é enviado por email aos clientes afetados e fica no histórico operacional."
+
+msgid "The document service is temporarily busy. Please try downloading the PDF again later."
+msgstr "O serviço de documentos está temporariamente ocupado. Tente descarregar o PDF mais tarde."
+
+msgid "Location"
+msgstr "Localização"
+
+msgid "Show map"
+msgstr "Mostrar mapa"
+
+msgid "Hide map"
+msgstr "Ocultar mapa"
+
+msgid "Some items use a currency other than EUR. Contact our team to review the booking price."
+msgstr "Alguns itens têm preços noutra moeda. Contacte a equipa para rever o preço da reserva."
+
+msgid "This booking needs a valid price before confirmation. Change your selection or contact our team."
+msgstr "A reserva precisa de um preço válido para ser confirmada. Altere a seleção ou contacte a equipa."
+
+#, python-format
+msgid "The minimum online payment is %(minimum)s EUR. Change your selection or remove the promotion."
+msgstr "O pagamento mínimo online é de %(minimum)s EUR. Altere a seleção ou retire a promoção."
+
+msgid "The saved payment currency requires review before checkout."
+msgstr "A moeda do pagamento registado precisa de ser revista antes de prosseguir."
+
+msgid "The saved payment amount requires review before checkout."
+msgstr "O montante do pagamento registado precisa de ser revisto antes de prosseguir."
+
+msgid "Remove promotion"
+msgstr "Retirar promoção"
+
+#: hotel/templates/hotel/booking_review.html
+msgid "Correct code"
+msgstr "Corrigir código"
+
+#: hotel/templates/hotel/booking_review.html
+msgid "Continue without discount"
+msgstr "Continuar sem desconto"
+
+msgid "Publication status"
+msgstr "Estado da publicação"
+
+msgid "Missing content"
+msgstr "Falta conteúdo"
+
+msgid "In effect"
+msgstr "Em vigor"
+
+msgid "Not published"
+msgstr "Por publicar"
+
+#, python-format
+msgid "Scheduled for %(effective_date)s"
+msgstr "Publicação prevista para %(effective_date)s"
+
+#, python-format
+msgid "Publish %(document)s and verify its effective date."
+msgstr "Publique %(document)s e confirme a data de entrada em vigor."
+
+#, python-format
+msgid "Next scheduled date is %(effective_date)s."
+msgstr "A próxima data prevista é %(effective_date)s."
+
+#, python-format
+msgid "Add text to %(document)s in %(languages)s."
+msgstr "Acrescente texto em %(languages)s ao documento %(document)s."
+
+msgid "Review these documents in Management → Legal documents."
+msgstr "Reveja estes documentos em Gestão → Documentos legais."
+
+msgid "Both legal documents in effect have text in Portuguese and English."
+msgstr "Ambos os documentos legais em vigor têm texto em português e inglês."
+
+msgid "Title in Portuguese"
+msgstr "Título em português"
+
+msgid "Title in English"
+msgstr "Título em inglês"
+
+msgid "Clause in Portuguese"
+msgstr "Cláusula em português"
+
+msgid "Clause in English"
+msgstr "Cláusula em inglês"
+
+msgid "Introduction in Portuguese"
+msgstr "Introdução em português"
+
+msgid "Introduction in English"
+msgstr "Introdução em inglês"
+
+msgid "Remove section"
+msgstr "Remover secção"
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+msgid "Drag the handle or use the up and down buttons. Changes are saved automatically."
+msgstr "Arraste pela pega ou use os botões de subir e descer. As alterações são guardadas automaticamente."
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+msgid "Saving slide order…"
+msgstr "A guardar a ordem dos slides…"
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+msgid "Slide order saved."
+msgstr "Ordem dos slides guardada."
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+msgid "The slide order could not be saved. Try again."
+msgstr "Não foi possível guardar a ordem dos slides. Tente novamente."
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+msgid "Reload carousels"
+msgstr "Recarregar carrosséis"
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+#, python-format
+msgid "Move %(title)s up"
+msgstr "Subir %(title)s"
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+#, python-format
+msgid "Move %(title)s down"
+msgstr "Descer %(title)s"
+
+#: backoffice/slide_ordering.py
+msgid "Invalid slide order."
+msgstr "Ordem dos slides inválida."
+
+#: backoffice/slide_ordering.py
+msgid "The carousel changed. Reload the page before reordering."
+msgstr "O carrossel foi alterado. Recarregue a página antes de reordenar."
+
+#: backoffice/views.py
+msgid "The carousel changed. Return to the list and reopen the slide before saving."
+msgstr "O carrossel foi alterado. Volte à lista e abra o slide antes de guardar."
+
+#: backoffice/templates/backoffice/site_content_form.html
+msgid "Enter a position in the selected carousel. Position 1 is first. A number beyond the list places the slide last."
+msgstr "Indique uma posição no carrossel selecionado. A posição 1 é a primeira. Um número superior ao tamanho da lista coloca o slide no fim."
+
+#: activities/templates/activities/offering_list.html
+msgid "Choose a service for your dog, from a single visit to a pack or plan."
+msgstr "Escolha um serviço para o seu cão, desde uma visita avulsa a um pack ou plano."
+
+#: activities/templates/activities/offering_list.html
+msgid "View all services"
+msgstr "Ver todos os serviços"
+
+#: activities/templates/activities/offering_list.html
+msgid "Compare prices"
+msgstr "Comparar preços"
+
+#: backoffice/templates/backoffice/partials/slide_ordering.html
+#, python-format
+msgid "Position %(order)s of %(total)s"
+msgstr "Posição %(order)s de %(total)s"
+
+#: hotel/templates/hotel/partials/booking_payment_card.html
+msgid "This payment is under review. Check the payment and refund records before sending another payment link."
+msgstr "Este pagamento está em análise. Consulte os registos de pagamento e reembolso antes de enviar outra ligação de pagamento."
+
+#: hotel/templates/hotel/partials/booking_payment_card.html
+msgid "The payment service has not yet confirmed this payment. Use Check payment status above to check for an update before sending another link."
+msgstr "O serviço de pagamentos ainda não confirmou este pagamento. Use Verificar estado do pagamento acima para consultar atualizações antes de enviar outra ligação."
+
+#: hotel/templates/hotel/booking_retry.html
+msgid "The payment service has not yet confirmed this payment. Use Check payment status below to check for an update before sending another link."
+msgstr "O serviço de pagamentos ainda não confirmou este pagamento. Use Verificar estado do pagamento abaixo para consultar atualizações antes de enviar outra ligação."
+
+#: hotel/templates/hotel/partials/booking_payment_card.html hotel/templates/hotel/booking_retry.html
+msgid "The payment service has not yet confirmed this payment. Wait for confirmation before sending another link."
+msgstr "O serviço de pagamentos ainda não confirmou este pagamento. Aguarde a confirmação antes de enviar outra ligação."
+
+#: hotel/templates/hotel/public.html
+msgid "Choose the accommodation and enter your dates to see the cost of the stay."
+msgstr "Escolha o alojamento e indique as datas para saber o valor da estadia."
+
+#: hotel/templates/hotel/public.html
+msgid "Choose"
+msgstr "Escolher"
+
+#: hotel/booking_views.py
+msgid "This accommodation cannot hold all selected dogs. Choose another accommodation or select fewer dogs."
+msgstr "Este alojamento não tem capacidade para todos os cães selecionados. Escolha outro alojamento ou selecione menos cães."
+
+#: hotel/booking_views.py
+msgid "Choose different dates or accommodation."
+msgstr "Escolha outras datas ou outro alojamento."
+
+#: hotel/templates/hotel/booking_review.html
+msgid "Change accommodation or dates"
+msgstr "Alterar alojamento ou datas"
+
+#: accounts/templates/accounts/password_change_done.html
+msgid "Back to management"
+msgstr "Voltar à gestão"
+
+#: backoffice/templates/backoffice/dashboard.html
+#, python-format
+msgid "%(counter)s hotel movement to review."
+msgid_plural "%(counter)s hotel movements to review."
+msgstr[0] "%(counter)s movimento de hotel a rever."
+msgstr[1] "%(counter)s movimentos de hotel a rever."
+
+#: backoffice/templates/backoffice/dashboard.html
+#, python-format
+msgid "%(counter)s hotel fiscal document error has no matching movement."
+msgid_plural "%(counter)s hotel fiscal document errors have no matching movements."
+msgstr[0] "%(counter)s erro de documento fiscal do hotel sem movimento associado."
+msgstr[1] "%(counter)s erros de documentos fiscais do hotel sem movimentos associados."
+
+#: activities/templates/activities/purchase.html
+msgid "Add a dog before continuing with this purchase."
+msgstr "Adicione um cão antes de continuar a compra."
+
+#: hotel/templates/hotel/booking_stay_list.html
+msgid "Choose another accommodation"
+msgstr "Escolher outro alojamento"
+
+#: backoffice/templates/backoffice/
+msgid "Article filters"
+msgstr "Filtros de artigos"
+
+#: backoffice/templates/backoffice/
+msgid "Synchronization needs attention"
+msgstr "Sincronização a rever"
+
+#: backoffice/templates/backoffice/
+msgid "TOConline synchronization failed"
+msgstr "Erro de sincronização com TOConline"
+
+#: backoffice/templates/backoffice/
+#, python-format
+msgid "%(counter)s article needs synchronization review."
+msgid_plural "%(counter)s articles need synchronization review."
+msgstr[0] "%(counter)s artigo com sincronização a rever."
+msgstr[1] "%(counter)s artigos com sincronização a rever."
+
+#: backoffice/templates/backoffice/
+msgid "Review projections"
+msgstr "Rever projeções"
+
+#: backoffice/templates/backoffice/
+#, python-format
+msgid "%(counter)s customer has a synchronization error."
+msgid_plural "%(counter)s customers have synchronization errors."
+msgstr[0] "%(counter)s cliente com erro de sincronização."
+msgstr[1] "%(counter)s clientes com erros de sincronização."
+
+#: backoffice/templates/backoffice/
+msgid "Review customers"
+msgstr "Rever clientes"
+
+#: backoffice/templates/backoffice/
+#, python-format
+msgid "%(counter)s activity document failed."
+msgid_plural "%(counter)s activity documents failed."
+msgstr[0] "%(counter)s documento de atividades com falha."
+msgstr[1] "%(counter)s documentos de atividades com falha."
+
+#: backoffice/templates/backoffice/
+msgid "The fiscal register also lists other documents to review."
+msgstr "O registo fiscal inclui outros documentos a rever."
+
+#: backoffice/templates/backoffice/
+msgid "Review fiscal documents"
+msgstr "Rever documentos fiscais"
+
+#: pets/forms.py
+msgid "Sex"
+msgstr "Sexo"
+
+#: pets/forms.py
+msgid "Photograph"
+msgstr "Fotografia"
+
+#: pets/forms.py
+msgid "Select sex"
+msgstr "Selecione o sexo"
+
+#: pets/forms.py
+msgid "Mixed Breed"
+msgstr "Sem raça definida"
+
+#: pets/forms.py
+msgid "If you do not know the exact date, enter an estimate."
+msgstr "Se não souber a data exata, indique uma estimativa."
+
+#: pets/forms.py
+msgid "If applicable, include the medicine, dose and schedule."
+msgstr "Se aplicável, indique o medicamento, a dose e o horário."
+
+#: pets/forms.py
+msgid "List any known triggers and what to avoid."
+msgstr "Indique as causas conhecidas e o que deve ser evitado."
+
+#: pets/templates/pets/pet_form.html
+msgid "Required fields are marked with an asterisk."
+msgstr "Os campos obrigatórios estão assinalados com um asterisco."
+
+msgid "The booking is waiting for its first payment link. Open the booking to check if it can be sent."
+msgstr "A reserva aguarda o envio da primeira ligação de pagamento. Abra a ficha para verificar se pode enviá-la."
+
+msgid "The payment is still awaiting confirmation. Check the record if the customer says they have already paid."
+msgstr "O pagamento ainda aguarda confirmação. Consulte a ficha se o cliente indicar que já pagou."
+
+msgid "The payment is confirmed. There is no need to charge again."
+msgstr "O pagamento está confirmado. Não é preciso cobrar de novo."
+
+msgid "This payment attempt failed. Check its record and confirm the result in Easypay before another attempt."
+msgstr "Esta tentativa de pagamento falhou. Consulte a ficha e confirme o resultado na Easypay antes de tentar novamente."
+
+msgid "The payment deadline passed and the result is still unconfirmed. Check the status in Easypay before sending another link."
+msgstr "O prazo de pagamento terminou e o resultado ainda não foi confirmado. Verifique o estado na Easypay antes de enviar outra ligação."
+
+msgid "The payment link has expired. If the customer still wants to pay, check the current booking or purchase before starting a new attempt."
+msgstr "A ligação de pagamento expirou. Se o cliente ainda quiser pagar, consulte a reserva ou a compra antes de iniciar outra tentativa."
+
+msgid "This payment record was cancelled. Check the booking or purchase history if the customer still wants to pay."
+msgstr "Este movimento foi cancelado. Se o cliente ainda quiser pagar, consulte o histórico da reserva ou da compra."
+
+msgid "The charge was challenged through the bank. Do not charge again or issue a refund. Confirm the outcome with Easypay and review the original fiscal document in TOConline. The dispute cannot be closed here."
+msgstr "A cobrança foi contestada junto do banco. Não volte a cobrar nem emita um reembolso. Confirme o desfecho junto da Easypay e reveja o documento fiscal original no TOConline. A contestação não se encerra aqui."
+
+msgid "A refund was requested and awaits confirmation. Check its status in Easypay before sending any further refund."
+msgstr "Foi pedido um reembolso, que ainda aguarda confirmação. Verifique o estado na Easypay antes de enviar outro reembolso."
+
+msgid "The refund is recorded as failed. Check the refund record and confirm the result in Easypay before any retry."
+msgstr "O reembolso está registado como falhado. Consulte o registo e confirme o resultado na Easypay antes de tentar novamente."
+
+msgid "The refund was confirmed. Use this movement to check the amount already returned."
+msgstr "O reembolso foi confirmado. Consulte este movimento para verificar o montante já devolvido."
+
+msgid "This movement needs financial review. Compare the record with Easypay before any further payment or refund."
+msgstr "Este movimento precisa de revisão financeira. Compare o registo com a Easypay antes de fazer outro pagamento ou reembolso."
+
+msgid "The result is awaiting verification. Check the record before repeating the operation."
+msgstr "O resultado ainda está por verificar. Consulte a ficha antes de repetir a operação."
+
+msgid "The purchase is confirmed. Check the record for the service purchased."
+msgstr "A compra está confirmada. Consulte o registo para verificar o serviço adquirido."
+
+msgid "The pack purchase is confirmed. Check the pack record for sessions and remaining credits."
+msgstr "A compra do pack está confirmada. Consulte a ficha do pack para verificar as sessões e os créditos disponíveis."
+
+msgid "The subscription payment is confirmed. Check the subscription for its billing history."
+msgstr "O pagamento da subscrição está confirmado. Consulte a ficha da subscrição para verificar o histórico de cobranças."
+
+msgid "The extra purchase is confirmed. Check its record for the linked activity."
+msgstr "A compra do extra está confirmada. Consulte a ficha para verificar a atividade associada."
+
+msgid "Easypay has yet to confirm whether the submission went through. Verify it in Easypay before repeating the request."
+msgstr "A Easypay ainda não confirmou se o pedido foi recebido. Verifique-o na Easypay antes de o repetir."
+
+msgid "The booking is cancelled, but its payment link is still active. Check the link in Easypay and avoid sending it to the customer."
+msgstr "A reserva foi cancelada e a ligação de pagamento continua ativa. Verifique-a na Easypay e não a envie ao cliente."
+
+msgid "A payment may still go through for this cancelled booking. Check the outcome in Easypay before making any refund."
+msgstr "O pagamento desta reserva cancelada ainda pode ser concluído. Confirme o resultado na Easypay antes de fazer qualquer reembolso."
+
+msgid "There was an error preparing or sending the payment link. Check the record and verify whether a link exists in Easypay before sending one again."
+msgstr "Ocorreu um erro ao preparar ou enviar a ligação de pagamento. Consulte a ficha e verifique se já existe uma ligação na Easypay antes de voltar a enviá-la."
+
+msgid "Easypay already reports a refund. Check the transaction in Easypay and review the associated fiscal documents in TOConline."
+msgstr "A Easypay já indica um reembolso. Verifique lá a transação e reveja os documentos fiscais associados no TOConline."
+
+msgid "Easypay reported a charge that needs to be matched to the local record. Compare the transaction and its fiscal documents before charging or refunding again."
+msgstr "A Easypay comunicou uma cobrança que precisa de ser conciliada com o registo. Compare a transação e os documentos fiscais antes de voltar a cobrar ou reembolsar."
+
+msgid "Easypay reported a refund outside this workflow. Confirm the amount there and review the affected fiscal documents in TOConline before any further refund."
+msgstr "A Easypay comunicou um reembolso feito fora deste processo. Confirme lá o montante e reveja os documentos fiscais afetados no TOConline antes de fazer outro reembolso."
+
+msgid "The subscription change is awaiting a result. Check the agreement in Easypay before repeating the change."
+msgstr "A alteração à subscrição ainda aguarda um resultado. Verifique o contrato na Easypay antes de repetir a alteração."
+
+msgid "The subscription change needs a manual check. Review the agreement in Easypay before synchronizing the subscription."
+msgstr "A alteração à subscrição precisa de verificação manual. Reveja o contrato na Easypay antes de sincronizar a subscrição."
+
+msgid "The fiscal document was issued. Use the PDF link when available."
+msgstr "O documento fiscal foi emitido. Consulte o PDF quando a ligação estiver disponível."
+
+msgid "The fiscal document is pending. Check its progress in TOConline."
+msgstr "A emissão do documento fiscal está pendente. Consulte o estado no TOConline."
+
+msgid "The expected fiscal document is missing from this record. Check TOConline for an existing document."
+msgstr "O documento fiscal esperado está em falta neste registo. Verifique se já existe no TOConline."
+
+msgid "Issuing the fiscal document failed. Check the error in TOConline and ask the administrator to review it."
+msgstr "A emissão do documento fiscal falhou. Verifique o erro no TOConline e peça à administração que o reveja."
+
+msgid "TOConline has yet to confirm whether it issued the document. Check for an existing document before requesting a retry."
+msgstr "O TOConline ainda não confirmou a emissão do documento. Verifique se o documento já existe antes de pedir uma nova tentativa."
+
+msgid "A booking or purchase can have several movements, including refunds. Review opens the record without clearing the alert."
+msgstr "Uma reserva ou compra pode ter vários movimentos, incluindo reembolsos. Rever abre a ficha sem retirar o alerta da lista."
+
+msgid "What should I do?"
+msgstr "O que fazer?"
+
+msgid "What does this mean?"
+msgstr "O que significa?"
+
+msgid "Open the list for guidance on each movement. The count reflects recorded statuses and can include past issues."
+msgstr "Abra a lista para consultar a ajuda de cada movimento. A contagem reflete os estados registados e pode incluir ocorrências anteriores."
+
+msgid "The dispute blocks changes to this booking and any payment or refund actions."
+msgstr "A contestação bloqueia as alterações à reserva e as ações de pagamento e reembolso."
+
+msgid "This booking is on hold while the payment dispute is reviewed. Contact our team with your booking number if you have any questions."
+msgstr "A reserva fica suspensa enquanto a contestação do pagamento é analisada. Se tiver dúvidas, contacte a nossa equipa e indique o número da reserva."
+
+msgid "The payment link submission is unconfirmed. Use Check payment status if available on the booking, or check Easypay before sending another link."
+msgstr "O envio da ligação de pagamento está por confirmar. Use Verificar estado do pagamento, se estiver disponível na ficha da reserva, ou consulte a Easypay antes de enviar outra ligação."
+
+msgid "Choose an action"
+msgstr "Escolha uma ação"
+
+msgid "Review what the action changes before applying it."
+msgstr "Consulte o efeito da ação antes de a aplicar."
+
+msgid "Once Easypay confirms, recurring charges pause and existing bookings go on hold. The customer cannot make new bookings on this subscription."
+msgstr "Após confirmação da Easypay, as cobranças recorrentes ficam suspensas e as marcações existentes ficam em espera. O cliente deixa de poder fazer novas marcações com esta subscrição."
+
+msgid "Schedules the next charge. After Easypay confirms payment, access resumes if there is no separate access block."
+msgstr "Agenda a próxima cobrança. Após a confirmação do pagamento pela Easypay, o acesso é retomado se não existir um bloqueio separado."
+
+msgid "Stops automatic renewal once Easypay confirms. The customer can use any remaining paid time if access is available. Existing bookings are kept."
+msgstr "Termina a renovação automática após confirmação da Easypay. Se tiver acesso, o cliente pode usar o tempo que resta do período pago. As marcações existentes mantêm-se."
+
+msgid "You will review the affected bookings first. After Easypay confirms termination, recurring charges and access end and future bookings are cancelled."
+msgstr "Primeiro, reveja as marcações afetadas. Quando a Easypay confirmar o fim da subscrição, cessam as cobranças recorrentes e o acesso, e as marcações futuras são canceladas."
+
+msgid "Prevents new bookings and puts existing bookings on hold. Recurring charges continue according to the subscription state."
+msgstr "Impede novas marcações e põe as marcações existentes em espera. O bloqueio não interrompe as cobranças previstas."
+
+msgid "Removes the access block. The subscription must still allow access for the customer to book or attend. Billing follows the subscription state."
+msgstr "Levanta o bloqueio de acesso. Para poder fazer marcações ou comparecer, o cliente precisa de ter uma subscrição que permita o acesso. As cobranças seguem o estado da subscrição."
+
+msgid "Checks the status in Easypay and can complete a pending subscription change."
+msgstr "Verifica o estado na Easypay e pode concluir uma alteração pendente da subscrição."
+
+msgid "Retries issuing missing receipts in TOConline for payments already confirmed."
+msgstr "Volta a tentar emitir, no TOConline, os recibos em falta de pagamentos já confirmados. Não volta a cobrar ao cliente."
+
+msgid "Choose an action for this subscription."
+msgstr "Escolha uma ação para esta subscrição."
+
+msgid "This action is no longer available for this subscription."
+msgstr "Esta ação já não está disponível para esta subscrição."
+
+msgid "The reason is saved in the history."
+msgstr "O motivo fica guardado no histórico."
+
+msgid "Enter a reason for this action."
+msgstr "Indique o motivo desta ação."
+
+msgid "Fill this in only when resuming the subscription."
+msgstr "Preencha este campo apenas para retomar a subscrição."
+
+msgid "Enter a valid date and time for the next charge."
+msgstr "Indique uma data e hora válidas para a próxima cobrança."
+
+msgid "Cancel scheduled resume"
+msgstr "Anular retoma agendada"
+
+msgid "Cancels the scheduled charge once Easypay confirms. Access stays suspended and existing bookings stay on hold."
+msgstr "Anula a cobrança agendada após confirmação da Easypay. O acesso continua suspenso e as marcações existentes permanecem em espera."
+
+msgid "The first payment still needs confirmation before the customer can use the subscription."
+msgstr "O primeiro pagamento tem de ser confirmado para o cliente poder usar a subscrição."
+
+msgid "The subscription is running. Check the paid period and any access block before confirming bookings."
+msgstr "A subscrição está em vigor. Antes de confirmar marcações, verifique o período pago e se o acesso está bloqueado."
+
+msgid "The last payment failed or was not confirmed. Access can continue until the end of a paid period, if there is one."
+msgstr "O último pagamento falhou ou ainda não foi confirmado. Se houver um período pago, o acesso pode manter-se até ao seu fim."
+
+msgid "Automatic renewal has stopped. Access lasts until the end of the paid period unless it was blocked separately."
+msgstr "A renovação automática foi desativada. O acesso mantém-se até ao fim do período pago, desde que não haja um bloqueio separado."
+
+msgid "A new charge is scheduled. Access stays paused while payment is pending."
+msgstr "Está agendada uma nova cobrança. O acesso continua suspenso até à confirmação do pagamento."
+
+msgid "Automatic charges and access are paused. Existing bookings stay on hold."
+msgstr "As cobranças automáticas e o acesso estão suspensos. As marcações existentes permanecem em espera."
+
+msgid "The subscription has ended and access has closed."
+msgstr "A subscrição terminou e o cliente deixou de ter acesso."
+
+msgid "The validity period ended and access has closed."
+msgstr "O prazo de validade terminou e o cliente deixou de ter acesso."
+
+msgid "This block stops new bookings and puts existing bookings on hold. Billing follows the subscription state."
+msgstr "Este bloqueio impede novas marcações e põe as existentes em espera. As cobranças previstas continuam."
+
+#, python-format
+msgid "Next charge scheduled for %(date)s. After Easypay confirms payment, access resumes if there is no separate access block."
+msgstr "A próxima cobrança está agendada para %(date)s. Após a confirmação do pagamento pela Easypay, o acesso é retomado se não existir um bloqueio separado."
+
+msgid "Request refunds for past payments separately in Billing cycles and documents."
+msgstr "Peça reembolsos de pagamentos anteriores à parte, em Ciclos de faturação e documentos."
+
+msgid "What each action does"
+msgstr "O que faz cada ação"
+
+msgid "Plans and sessions"
+msgstr "Planos e sessões"
+
+msgid "Active plans"
+msgstr "Planos ativos"
+
+msgid "You have no active plans."
+msgstr "Ainda não tem planos ativos."
+
+msgid "Other plans"
+msgstr "Outros planos"
+
+msgid "Back to session types"
+msgstr "Voltar aos tipos de sessão"
+
+msgid "Back to plans and sessions"
+msgstr "Voltar a planos e sessões"
+
+msgid "Choose the type of session you want to book."
+msgstr "Escolha o tipo de sessão que quer reservar."
+
+msgid "No sessions available"
+msgstr "Não há sessões disponíveis"
+
+msgid "Choose a day"
+msgstr "Escolher dia"
+
+msgid "Filter by trainer"
+msgstr "Filtrar por treinador"
+
+msgid "All trainers"
+msgstr "Todos os treinadores"
+
+msgid "Choose a time"
+msgstr "Escolher horário"
+
+msgid "Choose this time"
+msgstr "Escolher este horário"
+
+msgid "There are no available times for this selection."
+msgstr "Não há horários disponíveis com estas opções."
+
+msgid "Show all trainers"
+msgstr "Ver todos os treinadores"
+
+msgid "Next available day"
+msgstr "Próximo dia disponível"
+
+#, python-format
+msgid "%(count)s day available"
+msgid_plural "%(count)s days available"
+msgstr[0] "%(count)s dia disponível"
+msgstr[1] "%(count)s dias disponíveis"
+
+msgid "There are no upcoming times available for your plans."
+msgstr "Não há horários disponíveis de momento para os seus planos."
+
+msgid "Review your reservation"
+msgstr "Rever a reserva"
+
+msgid "Back to the schedule"
+msgstr "Voltar à agenda"
+
+msgid "See available times"
+msgstr "Ver horários disponíveis"
+
+msgid "Payment details"
+msgstr "Detalhes do pagamento"
+
+#, python-format
+msgid "%(count)s credit left"
+msgid_plural "%(count)s credits left"
+msgstr[0] "%(count)s crédito disponível"
+msgstr[1] "%(count)s créditos disponíveis"
+
+#, python-format
+msgid "Up to %(count)s session per week"
+msgid_plural "Up to %(count)s sessions per week"
+msgstr[0] "Até %(count)s sessão por semana"
+msgstr[1] "Até %(count)s sessões por semana"
+
+msgid "Team to be confirmed"
+msgstr "Equipa a confirmar"
+
+#, python-format
+msgid "%(hours)s h %(minutes)s min"
+msgstr "%(hours)s h %(minutes)s min"
+
+#, python-format
+msgid "%(hours)s h"
+msgstr "%(hours)s h"
+
+#, python-format
+msgid "%(minutes)s min"
+msgstr "%(minutes)s min"
+
+msgid "Notes for the team (optional)"
+msgstr "Notas para a equipa (opcional)"
+
+msgid "This service or pack is unavailable."
+msgstr "Este serviço ou pack não está disponível."
+
+msgid "There are no bookable sessions for your plans."
+msgstr "Ainda não há sessões disponíveis para os seus planos."
+
+msgid "There are no bookable times for this activity."
+msgstr "Já não há horários disponíveis para esta atividade."
+
+msgid "Review and pay"
+msgstr "Rever e pagar"
+
+msgid "Continue to extras"
+msgstr "Continuar para os extras"
+
+msgid "Select all dogs"
+msgstr "Selecionar todos os cães"
+
+msgid "For invoices."
+msgstr "Para emissão de faturas."
+
+msgid "Use the name shown on your official documents."
+msgstr "Use o nome que consta nos seus documentos de identificação."
+
+msgid "Sign-in details"
+msgstr "Dados de acesso"
+
+msgid "Personal details"
+msgstr "Dados pessoais"
+
+msgid "You can continue where you left off after creating your account."
+msgstr "Depois de criar a conta, irá retomar a sua seleção."
+
+msgid "Back to overview"
+msgstr "Voltar ao resumo"
+
+msgid "Start with your dog"
+msgstr "Comece pelo seu cão"
+
+msgid "Add your dog's profile to book hotel, daycare or training."
+msgstr "Crie a ficha do seu cão para reservar hotel, ATL ou treino."
+
+msgid "Add your first dog"
+msgstr "Adicionar o primeiro cão"
+
+msgid "Dog profile removed"
+msgstr "Ficha do cão removida"
+
+msgid "Dog no longer in this account"
+msgstr "Cão já não associado à conta"
+
+msgid "No uses left"
+msgstr "Sem utilizações disponíveis"
+
+#, python-format
+msgid "Up to %(count)s day per week"
+msgid_plural "Up to %(count)s days per week"
+msgstr[0] "Até %(count)s dia por semana"
+msgstr[1] "Até %(count)s dias por semana"
+
+#, python-format
+msgid "%(count)s daycare day left"
+msgid_plural "%(count)s daycare days left"
+msgstr[0] "%(count)s dia de ATL por usar"
+msgstr[1] "%(count)s dias de ATL por usar"
+
+#, python-format
+msgid "%(count)s session left"
+msgid_plural "%(count)s sessions left"
+msgstr[0] "%(count)s sessão por usar"
+msgstr[1] "%(count)s sessões por usar"
+
+msgid "Removed"
+msgstr "Removido"
+
+msgid "View profile"
+msgstr "Ver ficha"
+
+msgid "No dogs in this list"
+msgstr "Não há cães nesta lista"
+
+msgid "Back to my dogs"
+msgstr "Voltar aos meus cães"
+
+msgid "This dog's profile has been removed."
+msgstr "A ficha deste cão foi removida."
+
+msgid "No medication, allergies or care notes have been added."
+msgstr "Ainda não há informação sobre medicação, alergias ou outros cuidados."
+
+#, python-format
+msgid "Edit %(name)s's profile"
+msgstr "Editar a ficha de %(name)s"
+
+msgid "Save dog and continue"
+msgstr "Guardar cão e continuar"
+
+msgid "You will return to your selection after saving the profile."
+msgstr "Depois de guardar a ficha, irá retomar a sua seleção."
+
+msgid "You do not have a plan that can book sessions."
+msgstr "Ainda não tem um plano que permita reservar sessões."
+
+msgid "This booking uses 1 day of daycare."
+msgstr "Esta reserva usa 1 dia de ATL."
+
+#, python-format
+msgid "You will have %(count)s day left."
+msgid_plural "You will have %(count)s days left."
+msgstr[0] "Fica %(count)s dia por usar."
+msgstr[1] "Ficam %(count)s dias por usar."
+
+msgid "This booking uses 1 session."
+msgstr "Esta reserva usa 1 sessão."
+
+#, python-format
+msgid "You will have %(count)s session left."
+msgid_plural "You will have %(count)s sessions left."
+msgstr[0] "Fica %(count)s sessão por usar."
+msgstr[1] "Ficam %(count)s sessões por usar."
+
+msgid "Use letters, numbers or @ . + - _. No spaces."
+msgstr "Use letras, algarismos ou @ . + - _. Sem espaços."
+
+msgid "Use at least 8 characters. Avoid common passwords, personal details and numbers alone."
+msgstr "Use pelo menos 8 caracteres. Evite palavras-passe comuns, dados pessoais ou só algarismos."
+
+#, python-format
+msgid "%(name)s's profile is ready. You can now book a service."
+msgstr "A ficha de %(name)s está pronta. Já pode reservar um serviço."
+
+msgid "Pending payment"
+msgstr "Pagamento pendente"
+
+msgid "No bookings match this filter"
+msgstr "Nenhuma reserva corresponde ao filtro"
+
+msgid "This booking is on hold while the payment dispute is reviewed."
+msgstr "A reserva está suspensa enquanto a contestação do pagamento é analisada."
+
+msgid "Payment received"
+msgstr "Pagamento recebido"
+
+msgid "The previous payment attempt expired."
+msgstr "A tentativa de pagamento anterior expirou."
+
+msgid "The last payment attempt did not complete."
+msgstr "A última tentativa de pagamento não foi concluída."
+
+msgid "Link expires"
+msgstr "Link válido até"
+
+msgid "The team confirms the appointment for this extra service."
+msgstr "A equipa confirma a marcação deste serviço adicional."
+
+msgid "Choose the dog who will use this service."
+msgstr "Escolha o cão para este serviço."
+
+msgid "Back to services"
+msgstr "Voltar aos serviços"
+
+msgid "One-time payment"
+msgstr "Pagamento único"
+
+msgid "You can stop automatic renewal under Plans and sessions."
+msgstr "Pode parar a renovação automática em Planos e sessões."
+
+msgid "View documents"
+msgstr "Ver documentos"
+
+msgid "Invoices, receipts and credit notes for hotel, daycare and training."
+msgstr "Faturas, recibos e notas de crédito de hotel, ATL e treino."
+
+msgid "Open PDF"
+msgstr "Abrir PDF"
+
+msgid "(opens in a new tab)"
+msgstr "(abre num novo separador)"
+
+msgid "Next session"
+msgstr "Próxima sessão"
+
+msgid "The cancellation deadline has passed. This booking will still count towards your plan."
+msgstr "O prazo de cancelamento terminou. Esta reserva continua a contar para o seu plano."
+
+msgid "Cancelling now returns 1 day to your plan."
+msgstr "Se cancelar agora, 1 dia volta ao saldo do seu plano."
+
+msgid "Cancelling now returns 1 session to your plan."
+msgstr "Se cancelar agora, 1 sessão volta ao saldo do seu plano."
+
+msgid "Cancelling now removes this booking from that week's allowance."
+msgstr "Se cancelar agora, esta reserva deixa de contar para o limite dessa semana."
+
+msgid "Cancelling this booking does not change your plan balance."
+msgstr "O saldo do seu plano mantém-se após o cancelamento."
+
+msgid "Previous month"
+msgstr "Mês anterior"
+
+msgid "Next month"
+msgstr "Mês seguinte"
+
+msgid "Times available"
+msgstr "Com horários"
+
+msgid "No times"
+msgstr "Sem horários"
+
+msgid "Selected day"
+msgstr "Dia selecionado"
+
+msgid "Change day"
+msgstr "Mudar de dia"
+
+msgid "Available times"
+msgstr "Horários disponíveis"
+
+msgid "There are no available times this month."
+msgstr "Não há horários disponíveis neste mês."
+
+msgid "Choose a day on the calendar to see available times."
+msgstr "Escolha um dia no calendário para ver os horários."
+
+#, python-format
+msgid "Next available day · %(date)s"
+msgstr "Próximo dia disponível · %(date)s"
+
+msgid "Bookable times available."
+msgstr "Há horários disponíveis."
+
+msgid "The times on this day have already passed."
+msgstr "Os horários deste dia já passaram."
+
+msgid "This date is outside the period covered by your plan."
+msgstr "Esta data está fora da validade do seu plano."
+
+msgid "There are no sessions scheduled for this day."
+msgstr "Não há sessões marcadas para este dia."
+
+msgid "There are no sessions for this trainer on this day."
+msgstr "Este treinador não tem sessões neste dia."
+
+msgid "The sessions on this day are full."
+msgstr "As sessões deste dia estão lotadas."
+
+msgid "Bookings are closed for the scheduled times on this day."
+msgstr "As reservas estão encerradas para os horários deste dia."
+
+msgid "Your dog already has a reservation that conflicts with a time on this day."
+msgstr "O seu cão já tem uma reserva que coincide com um horário deste dia."
+
+msgid "Your plan's weekly limit is reached for this day."
+msgstr "O seu plano atingiu o limite semanal para este dia."
+
+msgid "There are no bookable times on this day."
+msgstr "Não há horários disponíveis para reserva neste dia."
+
+msgid "There are no more bookable times before your plan expires."
+msgstr "Não há mais horários disponíveis até ao fim da validade do seu plano."
+
+msgid "There are no more bookable times published yet."
+msgstr "Ainda não foram publicados mais horários disponíveis."
+
+#, python-format
+msgid "Plans cover dates through %(date)s"
+msgstr "Os planos cobrem datas até %(date)s"
+
+#, python-format
+msgid "%(start)s to %(end)s on %(day)s"
+msgstr "%(start)s às %(end)s de %(day)s"
+
+msgid "Check-ins"
+msgstr "Entradas"
+
+msgid "Check-outs"
+msgstr "Saídas"
+
+msgid "No hotel arrivals today."
+msgstr "Não há entradas no hotel hoje."
+
+msgid "No hotel departures today."
+msgstr "Não há saídas do hotel hoje."
+
+msgid "View arrivals"
+msgstr "Ver entradas"
+
+msgid "View departures"
+msgstr "Ver saídas"
+
+msgid "%(booked)s of %(capacity)s places reserved"
+msgstr "%(booked)s de %(capacity)s lugares reservados"
+
+msgid "No sessions today."
+msgstr "Não há sessões hoje."
+
+msgid "View service requests"
+msgstr "Ver pedidos de serviço"
+
+msgid "Find subscriptions"
+msgstr "Encontrar subscrições"
+
+msgid "More filters"
+msgstr "Mais filtros"
+
+msgid "Search results"
+msgstr "Resultados da pesquisa"
+
+msgid "Try a different search or remove a filter."
+msgstr "Experimente outra pesquisa ou retire um filtro."
+
+msgid "Mo"
+msgstr "2ª"
+
+msgid "Tu"
+msgstr "3ª"
+
+msgid "We"
+msgstr "4ª"
+
+msgid "Th"
+msgstr "5ª"
+
+msgid "Fr"
+msgstr "6ª"
+
+msgid "Sa"
+msgstr "Sá"
+
+msgid "Su"
+msgstr "Do"
+
+#, python-format
+msgid "One article could not be synchronized."
+msgid_plural "%(counter)s articles could not be synchronized."
+msgstr[0] "Não foi possível sincronizar um artigo."
+msgstr[1] "Não foi possível sincronizar %(counter)s artigos."
+
+msgid "Find TOConline articles to use on the website and check their synchronization status."
+msgstr "Encontre artigos do TOConline para usar no site e consulte o estado da sincronização."
+
+msgid "No articles match these filters."
+msgstr "Não há artigos com estes filtros."
+
+msgid "Manage extras"
+msgstr "Gerir extras"
+
+msgid "Create extra for this service"
+msgstr "Criar extra para este serviço"
+
+msgid "Assign extras to a service"
+msgstr "Atribuir extras a um serviço"
+
+msgid "Service or level"
+msgstr "Serviço ou nível"
+
+msgid "Show extras"
+msgstr "Mostrar extras"
+
+msgid "No services can accept extras yet"
+msgstr "Ainda não há serviços que possam receber extras"
+
+msgid "Create a service that can be booked to offer extras."
+msgstr "Crie um serviço com reservas para poder oferecer extras."
+
+msgid "Extras attached to the service"
+msgstr "Extras atribuídos ao serviço"
+
+msgid "Tick the extras customers can add to this service, then save."
+msgstr "Assinale os extras que os clientes podem adicionar a este serviço e guarde as alterações."
+
+msgid "Find an extra"
+msgstr "Procurar um extra"
+
+msgid "To change these extras, open the settings for the whole service."
+msgstr "Para alterar estes extras, abra as definições do serviço completo."
+
+msgid "Manage extras for the whole service"
+msgstr "Gerir extras do serviço completo"
+
+msgid "No extras match your search."
+msgstr "Não há extras com este nome."
+
+msgid "Save extras"
+msgstr "Guardar extras"
+
+msgid "There are no other extras to add. Create an extra to make it available in these reservations."
+msgstr "Não há outros extras para adicionar. Crie um extra para o disponibilizar nestas reservas."
+
+msgid "Edit extra"
+msgstr "Editar extra"
+
+msgid "Extras updated."
+msgstr "Extras atualizados."
+
+msgid "There were no changes to save."
+msgstr "Não havia alterações para guardar."
+
+msgid "Extra created. Choose a service to make it available."
+msgstr "Extra criado. Escolha um serviço para o disponibilizar."
+
+msgid "Set the price and choose where customers can add this extra."
+msgstr "Defina o preço e escolha onde os clientes podem adicionar este extra."
+
+msgid "This extra will be saved without a service assignment. You can assign it from Extras later."
+msgstr "O extra será guardado sem associação a um serviço. Pode atribuí-lo mais tarde em Extras."
+
+msgid "Price for this extra"
+msgstr "Preço do extra"
+
+msgid "Where customers can add this extra"
+msgstr "Onde os clientes podem adicionar este extra"
+
+msgid "Choose the whole service or the levels that should offer this extra. You can also assign it later."
+msgstr "Escolha o serviço completo ou os níveis onde pretende disponibilizar este extra. Também pode atribuí-lo mais tarde."
+
+msgid "The price applies each time a customer adds this extra, in any service where it is offered."
+msgstr "O preço aplica-se sempre que um cliente adiciona este extra, em qualquer serviço onde esteja disponível."
+
+msgid "Use an existing plan"
+msgstr "Usar um plano existente"
+
+msgid "No active trainers available."
+msgstr "Não há treinadores ativos disponíveis."
+
+msgid "Choose a service to see its levels."
+msgstr "Escolha um serviço para ver os respetivos níveis."
+
+msgid "There are no levels to choose for this service."
+msgstr "Este serviço não tem níveis para selecionar."
+
+msgid "To extend an active schedule, edit its end date and save. Existing sessions keep their own settings."
+msgstr "Para prolongar um horário ativo, altere a data de fim e guarde. As sessões já criadas mantêm as suas definições."
+
+msgid "Last generated session"
+msgstr "Última sessão gerada"
+
+msgid "No sessions generated"
+msgstr "Ainda não foram geradas sessões"
+
+msgid "Edit schedule"
+msgstr "Editar horário"
+
+msgid "Manage request"
+msgstr "Gerir pedido"
+
+msgid "Assigned to every level"
+msgstr "Atribuídos a todos os níveis"
+
+msgid "Choose a day and time"
+msgstr "Escolher dia e horário"
+
+msgid "All services"
+msgstr "Todos os serviços"
+
+msgid "Jump to a week"
+msgstr "Ir para uma semana"
+
+msgid "Back to week selection"
+msgstr "Voltar à escolha de semana"
+
+msgid "Last available day for this plan"
+msgstr "Último dia com vagas para este plano"
+
+#, python-format
+msgid "Last available day with %(trainer)s"
+msgstr "Último dia com vagas na agenda de %(trainer)s"
+
+msgid "Arrivals today"
+msgstr "Entradas hoje"
+
+msgid "No arrivals expected today."
+msgstr "Sem entradas previstas para hoje."
+
+msgid "Stays in progress"
+msgstr "Em estadia"
+
+msgid "No stays carried over from a previous day."
+msgstr "Sem estadias iniciadas antes de hoje."
+
+msgid "Departures today"
+msgstr "Saídas hoje"
+
+msgid "No departures expected today."
+msgstr "Sem saídas previstas para hoje."
+
+msgid "Care today"
+msgstr "Cuidados hoje"
+
+msgid "No care notes for today's stays."
+msgstr "Sem cuidados registados nas estadias de hoje."
+
+msgid "Find a booking"
+msgstr "Procurar reserva"
+
+msgid "Booking number, dog, customer or accommodation"
+msgstr "N.º da reserva, cão, tutor ou alojamento"
+
+msgid "Dog care notes"
+msgstr "Notas de cuidados do cão"
+
+msgid "Stay notes"
+msgstr "Notas da estadia"
+
+#, python-format
+msgid "Care for %(dog)s"
+msgstr "Cuidados de %(dog)s"
+
+msgid "Care in booking"
+msgstr "Ver cuidados na reserva"
+
+msgid "View stay"
+msgstr "Ver estadia"
+
+msgid "Contact details"
+msgstr "Contactos"
+
+msgid "Stay photos"
+msgstr "Fotos da estadia"
+
+msgid "Expected arrival"
+msgstr "Entrada prevista"
+
+msgid "Expected departure"
+msgstr "Saída prevista"
+
+msgid "Payments and synchronization to review"
+msgstr "Pagamentos e sincronização a rever"
+
+msgid "Hotel views"
+msgstr "Vistas do hotel"
+
+msgid "Next 7 days"
+msgstr "Próximos 7 dias"
+
+msgid "All bookings"
+msgstr "Todas as reservas"
+
+msgid "Based on the dates of confirmed bookings."
+msgstr "Com base nas datas das reservas confirmadas."
+
+msgid "Today's movements and care"
+msgstr "Movimentos e cuidados de hoje"
+
+msgid "Upcoming arrivals and departures"
+msgstr "Próximas entradas e saídas"
+
+#, python-format
+msgid "Expected movements through %(day)s"
+msgstr "Movimentos previstos até %(day)s"
+
+msgid "No arrivals or departures expected in the next 7 days."
+msgstr "Sem entradas ou saídas previstas nos próximos 7 dias."
+
+msgid "Booking shortcuts"
+msgstr "Atalhos da reserva"
+
+#, python-format
+msgid "Photos for %(dog)s"
+msgstr "Fotos de %(dog)s"
+
+#, python-format
+msgid "Photos and videos of %(dog)s"
+msgstr "Fotos e vídeos de %(dog)s"
+
+#, python-format
+msgid "Published files are visible to %(name)s in this booking and to the hotel team."
+msgstr "Os ficheiros publicados ficam visíveis nesta reserva para %(name)s e para a equipa do hotel."
+
+msgid "Add photos or videos"
+msgstr "Adicionar fotos ou vídeos"
+
+msgid "You can also drop files here."
+msgstr "Também pode arrastar ficheiros para aqui."
+
+msgid "Enable JavaScript to add files to the gallery."
+msgstr "Ative o JavaScript para adicionar ficheiros à galeria."
+
+msgid "Added to the stay gallery."
+msgstr "Publicado na galeria da estadia."
+
+msgid "Removed from the stay gallery."
+msgstr "Removido da galeria da estadia."
+
+msgid "Booking no., dog or customer"
+msgstr "N.º, cão ou tutor"
+
+msgid "Confirmed bookings"
+msgstr "Reservas confirmadas"
+
+msgid "All stays"
+msgstr "Todas"
+
+msgid "Scheduled stay dates have passed"
+msgstr "As datas previstas da estadia já passaram"
+
+msgid "Within the scheduled stay dates"
+msgstr "Dentro das datas previstas da estadia"
+
+msgid "Edit session"
+msgstr "Editar sessão"
+
+msgid "Session history"
+msgstr "Histórico da sessão"
+
+msgid "No trainer assigned"
+msgstr "Sem treinador atribuído"
+
+msgid "Participants"
+msgstr "Inscritos"
+
+msgid "Owner"
+msgstr "Tutor"
+
+msgid "Reserved by %(name)s"
+msgstr "Reserva feita por %(name)s"
+
+msgid "No participants are enrolled in this session."
+msgstr "Não há inscritos nesta sessão."
+
+msgid "Cancelled reservations"
+msgstr "Reservas canceladas"
+
+msgid "Search contact requests"
+msgstr "Pesquisar pedidos de contacto"
+
+msgid "All requests"
+msgstr "Todos os pedidos"
+
+msgid "Read"
+msgstr "Lido"
+
+msgid "All subjects"
+msgstr "Todos os assuntos"
+
+msgid "No contact requests match these filters"
+msgstr "Nenhum pedido de contacto corresponde aos filtros"
+
+msgid "Customer shortcuts"
+msgstr "Atalhos da ficha do cliente"
+
+msgid "Edit dog profile"
+msgstr "Editar ficha"
+
+msgid "Back to payments"
+msgstr "Voltar aos pagamentos"
+
+msgid "Purchase total"
+msgstr "Total da compra"
+
+msgid "Photos"
+msgstr "Fotos"
+
+msgid "Name or reference"
+msgstr "Nome ou referência"
+
+msgid "Future version"
+msgstr "Versão futura"
+
+msgid "Historical version"
+msgstr "Versão anterior"
+
+msgid "Valid from"
+msgstr "Válido a partir de"
+
+msgid "Valid until"
+msgstr "Válido até"
+
+msgid "About levels"
+msgstr "Sobre os níveis"
+
+msgid "Enter the appointment agreed with the customer."
+msgstr "Indique a data e hora combinadas com o cliente."
+
+msgid "Disputed payment attempts"
+msgstr "Tentativas de pagamento contestadas"
+
+msgid "Merchant reference"
+msgstr "Referência comercial"
+
+msgid "Explain the change. The reason is saved in the history."
+msgstr "Explique a alteração. O motivo fica guardado no histórico."
+
+msgid "Use only when the team has approved an exception. The reason is recorded."
+msgstr "Use apenas quando a equipa autorizou uma exceção. O motivo fica registado."
+
+msgid "Filters"
+msgstr "Filtros"
+
+msgid "Manage schedule"
+msgstr "Gerir agenda"
+
+msgid "%(count)s participant"
+msgid_plural "%(count)s participants"
+msgstr[0] "%(count)s inscrito"
+msgstr[1] "%(count)s inscritos"
+
+msgid "No participants"
+msgstr "Sem inscritos"
+
+msgid "Finished"
+msgstr "Terminada"
+
+msgid "In progress"
+msgstr "Em curso"
+
+msgid "View session"
+msgstr "Ver sessão"
+
+msgid "Correct attendance"
+msgstr "Corrigir presença"
+
+msgid "Mark %(dog)s absent"
+msgstr "Marcar falta de %(dog)s"
+
+msgid "Mark %(dog)s present"
+msgstr "Marcar %(dog)s como presente"
+
+msgid "%(count)s dog present"
+msgid_plural "%(count)s dogs present"
+msgstr[0] "%(count)s presente"
+msgstr[1] "%(count)s presentes"
+
+msgid "%(count)s absence"
+msgid_plural "%(count)s absences"
+msgstr[0] "%(count)s falta"
+msgstr[1] "%(count)s faltas"
+
+msgid "%(count)s dog to mark"
+msgid_plural "%(count)s dogs to mark"
+msgstr[0] "%(count)s por marcar"
+msgstr[1] "%(count)s por marcar"
+
+#: backoffice/templates/backoffice/calendar.html:21
+#: backoffice/templates/backoffice/calendar.html:25
+msgid "6 weeks"
+msgstr "6 semanas"
+
+#: backoffice/templates/backoffice/calendar.html:25
+msgctxt "calendar period"
+msgid "Next"
+msgstr "Seguinte"
+
+#: hotel/templates/hotel/booking_detail.html:14
+#: olhocao/management_navigation.py:11
+msgid "Back to today"
+msgstr "Voltar a Hoje"
+
+#: olhocao/management_navigation.py:9
+msgid "Back to session"
+msgstr "Voltar à sessão"

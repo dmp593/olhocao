@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153a32">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:; font-src 'self' file:; form-action 'none'; base-uri 'none'">
+  <title>Guia da gestão | Olhó Cão</title>
+  <link rel="icon" href="../../assets/olhocao_transparent.webp">
+  <link rel="stylesheet" href="mapa.css">
+  <script defer src="mapa.js"></script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Saltar para o conteúdo</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-mark"><img src="../../assets/olhocao_transparent.webp" alt="" width="108" height="66"></span>
+        <span><strong>Olhó Cão</strong><small>Gestão</small></span>
+      </a>
+      <a class="demo-link" href="index.html">Abrir demonstração</a>
+    </div>
+  </header>
+
+  <main id="conteudo" class="guide">
+    <header class="hero">
+      <div>
+        <h1>Guia da gestão</h1>
+        <p>Encontre cada tarefa, saiba onde resolver um problema e veja o que falta confirmar antes de abrir o site.</p>
+      </div>
+      <details class="server">
+        <summary>Ligações para a aplicação</summary>
+        <label for="server">Endereço do servidor</label>
+        <div class="server-fields">
+          <input type="url" id="server" value="http://127.0.0.1:8766/" inputmode="url" aria-describedby="server-help server-status">
+          <button type="button" id="apply-server">Aplicar</button>
+        </div>
+        <small id="server-help">Ajuste apenas se estiver a usar outro servidor de testes.</small>
+        <small id="server-status" role="status"></small>
+      </details>
+    </header>
+
+    <nav class="tabs" aria-label="Secções do guia">
+      <a href="#testar">Experimentar a aplicação</a>
+      <a href="#percursos">Percursos da equipa</a>
+      <a href="index.html#pagamentos">Demonstração de pagamentos</a>
+      <a href="#validacao">O que foi testado</a>
+      <a href="#antes-de-abrir">Antes de abrir</a>
+    </nav>
+
+    <section class="section" id="testar" aria-label="Experimentar a aplicação local">
+      <details class="topic">
+        <summary><span>Experimentar a aplicação local</span></summary>
+        <div class="demo-intro">
+          <p>Estas ligações abrem sempre a demonstração local em <strong>127.0.0.1:8766</strong>, independentemente do endereço configurado no guia. Inicie-a conforme o <a href="../../README.md#desenvolvimento-local">README</a> e introduza manualmente uma das contas fictícias abaixo.</p>
+          <p>Para mudar de perfil, termine sessão ou use uma janela privada. Não há pagamentos, emails ou emissões fiscais reais nesta demonstração.</p>
+        </div>
+        <div class="topic-body demo-accounts">
+          <h2 class="demo-heading">Contas de demonstração</h2>
+          <article>
+            <h3>Gestor</h3>
+            <p>Utilizador: <code>e2e-admin</code><br>Palavra-passe: <code>e2e-admin-password</code></p>
+            <div class="topic-links"><a href="http://127.0.0.1:8766/accounts/login/">Entrar como gestor</a></div>
+          </article>
+          <article>
+            <h3>Operador</h3>
+            <p>Utilizador: <code>e2e-operator</code><br>Palavra-passe: <code>e2e-operator-password</code></p>
+            <div class="topic-links"><a href="http://127.0.0.1:8766/accounts/login/">Entrar como operador</a></div>
+          </article>
+          <article>
+            <h3>Cliente</h3>
+            <p>Utilizador: <code>e2e-customer</code><br>Palavra-passe: <code>test-password-123</code></p>
+            <p>No hotel, experimente o código fictício <code>PATAS10</code> antes de confirmar.</p>
+            <p>Em Documentos, descarregue a fatura-recibo e a nota de crédito da compra fictícia. Ambos os PDFs mostram <strong>DEMONSTRAÇÃO · SEM VALOR FISCAL</strong>.</p>
+            <div class="topic-links"><a href="http://127.0.0.1:8766/accounts/login/">Entrar como cliente</a><a href="http://127.0.0.1:8766/activities/my/documents/">Abrir Documentos</a></div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="percursos" aria-labelledby="percursos-titulo">
+      <h2 id="percursos-titulo">Percursos da equipa</h2>
+      <div class="steps-overview" aria-label="Como o pagamento e os documentos se ligam">
+        <div><strong>Olhó Cão</strong><p>Guarda o preço e as condições da compra.</p></div>
+        <div><strong>Easypay</strong><p>Cobra e confirma o estado à aplicação.</p></div>
+        <div><strong>TOConline</strong><p>Emite o documento que a aplicação pede.</p></div>
+      </div>
+
+      <details class="topic" open>
+        <summary><span>Serviços, extras e site público</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Criar um serviço ou nível</h3>
+            <p>Em Serviços e preços, escolha o tipo de reserva, o nível quando fizer sentido, a forma de venda, o preço com IVA e a taxa. Reveja a visibilidade antes de guardar.</p>
+            <p>Antes de confirmar um preço ou plano, reveja o valor com IVA, as condições e o nome público em português e inglês. Se a Gestão assinalar uma edição entretanto, abra a versão atual e volte a aplicar as alterações. Uma mudança fiscal pode criar uma nova versão <code>OC-S-…</code>. As compras anteriores conservam o preço e as condições aceites.</p>
+            <div class="topic-links"><a data-route="backoffice/catalog/" href="http://127.0.0.1:8766/backoffice/catalog/">Serviços e preços</a><a href="index.html#servicos">Ver demonstração</a></div>
+          </article>
+          <article>
+            <h3>Usar um artigo do TOConline</h3>
+            <p>Abra Artigos importados e escolha Usar no site. Selecione o tipo, os termos e o nome público. Reveja o preço com IVA e guarde primeiro para a equipa. O artigo importado segue o preço com IVA do TOConline após sincronização. Um serviço criado no site ou com dados fiscais alterados recebe a sua própria versão <code>OC-S-…</code>.</p>
+            <p>Exemplos do catálogo verificado. <code>HOTEL-CI</code>, <code>HOTEL-CE</code> e <code>HOTEL-EF</code> são alojamentos por datas. <code>ATL-N</code> e <code>ATL-P</code> são packs. <code>SCHOOL-EVERYDAY</code> é uma subscrição ATL para dias completos. <code>SCHOOL-2X-WEEK</code> e <code>SCHOOL-3X-WEEK</code> são subscrições de treino para sessões com hora. O fluxo segue a configuração que escolher ao associar.</p>
+            <p>Se a publicação ficar a aguardar confirmação, procure o código reservado nas Projeções do TOConline e confirme nome, tipo, preço e IVA na conta fiscal. Se o artigo ainda não aparecer, confirme o resultado do primeiro envio antes de criar outro.</p>
+            <div class="topic-links"><a data-route="backoffice/catalog/projections/?state=available" href="http://127.0.0.1:8766/backoffice/catalog/projections/?state=available">Artigos importados</a><a data-route="backoffice/catalog/projections/" href="http://127.0.0.1:8766/backoffice/catalog/projections/">Projeções do TOConline</a><a href="../catalog-and-optional-services.md#sincronização-do-catálogo-fiscal">Recuperar uma publicação</a></div>
+          </article>
+          <article>
+            <h3>Criar um extra</h3>
+            <p>Abra Extras ou entre na ficha do serviço e escolha Editar extras. Defina o preço com IVA e escolha em que serviços ou níveis aparece. Um extra de hotel integra o valor da estadia. Um extra de atividade pode originar uma compra própria.</p>
+            <div class="topic-links"><a data-route="backoffice/catalog/optional-services/" href="http://127.0.0.1:8766/backoffice/catalog/optional-services/">Gerir extras</a><a href="index.html#servicos/extras">Ver demonstração</a></div>
+          </article>
+          <article>
+            <h3>Alterar o que o público vê</h3>
+            <p>Em Site público, escolha a área e edite fotografias, textos, contactos ou rodapé. Reveja a pré-visualização e o estado de publicação. Para alterar a oferta à venda, abra Serviços e preços.</p>
+            <div class="topic-links"><a data-route="backoffice/site-content/" href="http://127.0.0.1:8766/backoffice/site-content/">Editar o site público</a><a href="index.html#conteudo">Ver demonstração</a></div>
+          </article>
+        </div>
+      </details>
+
+      <details class="topic">
+        <summary><span>Clientes, cães, agenda e lotação</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Encontrar o cliente e o cão</h3>
+            <p>Pesquise pelo tutor ou pelo cão. Na ficha, confirme os dados e os documentos ou inicie uma reserva assistida para o cão certo.</p>
+            <p>O cliente fiscal é a pessoa em cujo nome sai o documento no TOConline. Confirme o nome e o NIF, se indicado, antes de cobrar. Cada compra guarda os dados fiscais usados nesse momento.</p>
+            <p>Se a criação do cliente fiscal ficar por confirmar, verifique o registo original no TOConline antes de autorizar outra criação. Se o perfil tiver mudado entretanto, reveja a identidade original antes de associar.</p>
+            <div class="topic-links"><a data-route="backoffice/users/" href="http://127.0.0.1:8766/backoffice/users/">Clientes e cães</a><a href="index.html#clientes">Ver demonstração</a><a href="../deployment.md#criação-de-cliente-fiscal-por-confirmar">Recuperar a associação fiscal</a></div>
+          </article>
+          <article>
+            <h3>Organizar horários e lugares</h3>
+            <p>Na Agenda, escolha os dias, as horas e os lugares e confira as sessões. Na mudança da hora em Lisboa, escolha horas de início e fim que existam uma única vez. Para gerar sessões para mais de um ano, confirme a contagem.</p>
+            <p>Desativar o horário semanal impede novas gerações e conserva as sessões existentes. Em Subscrições e capacidade, compare os lugares contratados com os agendados e reservados.</p>
+            <div class="topic-links"><a data-route="backoffice/activities/calendar/" href="http://127.0.0.1:8766/backoffice/activities/calendar/">Agenda</a><a data-route="backoffice/subscriptions/" href="http://127.0.0.1:8766/backoffice/subscriptions/">Subscrições e capacidade</a></div>
+          </article>
+        </div>
+      </details>
+
+      <details class="topic">
+        <summary><span>Reservas de hotel, descontos e pagamento</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Preparar a reserva</h3>
+            <p>Escolha cães, datas, alojamento e extras. Em <strong>Rever reserva</strong>, confirme o preço e os dados de faturação antes de avançar. Numa reserva assistida, a equipa usa <strong>Enviar link para pagamento</strong> e o cliente paga na Easypay. Na Easypay, o pagamento é identificado pelo número da reserva.</p>
+            <div class="topic-links"><a data-route="backoffice/dashboard/" href="http://127.0.0.1:8766/backoffice/dashboard/">Reservas de hotel</a><a data-route="hotel/book-now/" href="http://127.0.0.1:8766/hotel/book-now/">Começar uma reserva</a></div>
+          </article>
+          <article>
+            <h3>Aplicar um desconto ou ajustar uma reserva</h3>
+            <p>Em Descontos, defina o código, a validade, os limites e a que compras se aplica. O cliente usa o código ao pagar. Numa subscrição, o desconto contratado acompanha todos os ciclos. Para corrigir uma reserva de hotel específica, ajuste o valor na própria ficha e indique o motivo.</p>
+            <p>O pagamento online do hotel exige pelo menos 0,50 € no total, já com o desconto. Se ficar abaixo, reveja as noites ou os extras, ou retire o cupão. Numa reserva assistida em EUR, use <strong>Ajustar preço final</strong> para confirmar explicitamente uma cortesia a 0,00 € e registe o motivo.</p>
+            <p>Se o alojamento ou um extra tiver preço noutra moeda, corrija a oferta em Serviços e preços e faça uma nova seleção em EUR. Se a reserva já tiver uma tentativa de pagamento, consulte primeiro o estado em <strong>Pagamentos</strong> e mantenha essa referência para a revisão.</p>
+            <p>Use <strong>Rever desconto</strong> para ver o exemplo antes de guardar. Abra a versão atual se alguém a tiver alterado entretanto. Num reagendamento de hotel, continuam a valer as datas de estadia registadas quando o desconto foi aplicado.</p>
+            <div class="topic-links"><a data-route="backoffice/promotions/" href="http://127.0.0.1:8766/backoffice/promotions/">Descontos</a><a href="index.html#descontos">Ver demonstração</a></div>
+          </article>
+          <article>
+            <h3>Confirmar a cobrança</h3>
+            <p>O cliente paga na Easypay. A notificação recebida fica guardada na base de dados. A aplicação confirma a referência, o montante, a moeda e a captura pela API da Easypay e só depois confirma o serviço e pede a fatura-recibo.</p>
+            <div class="topic-links"><a data-route="backoffice/payments/" href="http://127.0.0.1:8766/backoffice/payments/">Ver pagamentos na aplicação</a><a href="index.html#pagamentos">Ver exemplos sem login</a></div>
+          </article>
+        </div>
+      </details>
+
+      <details class="topic">
+        <summary><span>Compras avulsas, packs e subscrições</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Avulso e pack</h3>
+            <p>O avulso dá acesso ao serviço comprado. Um pack disponibiliza as utilizações pagas. Ao reservar uma sessão, a aplicação regista a utilização. Num pack, cancelar até ao prazo aplicável repõe um crédito elegível.</p>
+            <p>Em <strong>Rever compra</strong>, confira o nome público do serviço e o total a pagar ou por ciclo. Se alterar o código, use <strong>Atualizar resumo</strong>. A Easypay recebe o nome comercial no idioma da compra, guardado no momento da contratação.</p>
+            <div class="topic-links"><a data-route="activities/" href="http://127.0.0.1:8766/activities/">Ver serviços ao cliente</a><a data-route="backoffice/payments/?type=pack" href="http://127.0.0.1:8766/backoffice/payments/?type=pack">Pagamentos dos packs</a></div>
+          </article>
+          <article>
+            <h3>Subscrição e ciclos</h3>
+            <p>A autorização permite as cobranças futuras. A primeira cobrança confirmada ativa o acesso. Cada renovação confirmada regista um ciclo e pede uma fatura-recibo. Se a renovação falhar, um período já pago mantém-se até terminar.</p>
+            <p><strong>Suspender subscrição</strong> pausa cobranças e acesso, mantendo as reservas já feitas. <strong>Cancelar no fim do período</strong> interrompe a renovação e mantém o acesso já pago se estiver disponível. <strong>Terminar imediatamente</strong> encerra o acesso e cancela as reservas de sessões futuras. Os extras comprados em separado mantêm o próprio estado.</p>
+            <p>Para retomar uma subscrição suspensa, escolha a data da próxima cobrança. O acesso regressa depois de a cobrança ser confirmada.</p>
+            <div class="topic-links"><a data-route="backoffice/subscriptions/" href="http://127.0.0.1:8766/backoffice/subscriptions/">Gerir subscrições</a><a data-route="backoffice/payments/?type=subscription" href="http://127.0.0.1:8766/backoffice/payments/?type=subscription">Ver ciclos em Pagamentos</a></div>
+          </article>
+        </div>
+      </details>
+
+      <details class="topic">
+        <summary><span>Prazos, falhas e pagamentos contestados</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Pagamento pendente, expirado ou falhado</h3>
+            <p>Em Pagamentos, abra Requer atenção. Se o prazo passou e ainda há confirmação em falta, confirme o estado antes de cobrar de novo. Se a ligação expirou ou a cobrança foi recusada, use a ação de retoma disponível na ficha.</p>
+          </article>
+          <article>
+            <h3>Uma cobrança pode ter sido enviada</h3>
+            <p>Se o envio terminou sem resposta, procure a operação anterior pelo mesmo identificador. Se não a encontrar, confirme o estado com o prestador antes de reenviar. Em Pagamentos, <strong>Notificações Easypay a rever</strong> mostra falhas e notificações pendentes há mais de cinco minutos.</p>
+            <p>Se uma notificação esgotar as tentativas, a equipa técnica pode retomá-la pelo identificador interno depois de resolver a causa. <a href="../deployment.md#5-jobs">Como retomar a notificação</a></p>
+          </article>
+          <article>
+            <h3>O cliente contestou a cobrança</h3>
+            <p>Abra o detalhe assinalado em Pagamentos e reveja com a Easypay. A aplicação protege a reserva ou o acesso e conserva o histórico. A equipa decide a regularização depois da revisão financeira.</p>
+            <div class="topic-links"><a data-route="backoffice/payments/?state=attention" href="http://127.0.0.1:8766/backoffice/payments/?state=attention">Requer atenção</a><a data-route="backoffice/payments/?state=disputed" href="http://127.0.0.1:8766/backoffice/payments/?state=disputed">Pagamentos contestados</a></div>
+          </article>
+        </div>
+      </details>
+
+      <details class="topic">
+        <summary><span>Cancelamentos, reembolsos e PDFs</span></summary>
+        <div class="topic-body">
+          <article>
+            <h3>Cancelar e reembolsar</h3>
+            <p>Abra a reserva, compra ou ciclo. Veja a política aplicável e use a ação disponível. Um reembolso pode ser total ou parcial. Aplique a opção certa e acompanhe até à confirmação da Easypay. Uma cobrança tardia numa reserva já cancelada pode seguir para reembolso automático.</p>
+            <p>O cancelamento elegível de hotel usa a percentagem definida quando a reserva foi criada, normalmente 85%. Para reservas antigas sem valor guardado, aplica-se a configuração atual.</p>
+            <p>Num avulso ou pack, escolha <strong>Revogar acesso restante não utilizado</strong> para retirar créditos e cancelar reservas futuras e pedidos em aberto após a confirmação do reembolso, mesmo que seja parcial. Os extras pagos à parte mantêm o seu próprio pagamento e estado.</p>
+            <p>Se a Easypay recusar um reembolso Multibanco, abra o movimento em Pagamentos. Confirme com a Easypay o motivo, a captura, o montante disponível e os pedidos já enviados antes de repetir. Single SPG devolve à conta de origem. CHECKDIGIT e FILE exigem dados bancários para a transferência. O OlhóCão não recolhe IBAN.</p>
+            <div class="topic-links"><a data-route="backoffice/payments/?type=refund" href="http://127.0.0.1:8766/backoffice/payments/?type=refund">Acompanhar reembolsos</a></div>
+          </article>
+          <article id="documentos-fiscais">
+            <h3>Encontrar a fatura-recibo ou a nota de crédito</h3>
+            <p>A aplicação pede a fatura-recibo (FR) após cobrar e a nota de crédito (NC) após confirmar o reembolso. Se a emissão ficou por confirmar, procure o documento pela referência original. Se aparecer em <strong>Rejeições de validação do TOConline</strong>, confirme a referência e peça a um administrador para corrigir a causa e rever a rejeição.</p>
+            <p>O PDF aparece quando o documento está disponível. O cliente encontra os seus documentos na área pessoal.</p>
+            <div class="topic-links"><a data-route="backoffice/payments/?state=fiscal" href="http://127.0.0.1:8766/backoffice/payments/?state=fiscal">Rever documentos fiscais</a><a data-route="activities/my/documents/" href="http://127.0.0.1:8766/activities/my/documents/">Os meus documentos</a></div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="section validation" id="validacao" aria-labelledby="validacao-titulo">
+      <h2 id="validacao-titulo">O que foi testado</h2>
+      <div class="evidence-grid">
+        <article class="evidence evidence-sandbox">
+          <h3>Easypay de testes</h3>
+          <p>Operações de teste na sandbox pública da Easypay.</p>
+          <ul>
+            <li>Cartão aceite e recusado, MB WAY e Multibanco pendente e cancelado.</li>
+            <li>Pack por MB WAY de 6,00 € com 10% de desconto. O reembolso total dos 5,40 € retirou as cinco utilizações.</li>
+            <li>Autorização e primeira cobrança de subscrição, seguida de uma renovação.</li>
+            <li>Suspensão, retoma, cancelamento e reembolsos total e parcial.</li>
+          </ul>
+        </article>
+        <article class="evidence evidence-local">
+          <h3>Aplicação e TOConline de testes</h3>
+          <ul>
+            <li>Notificações Generic reconstituídas em HTTPS local: sem identificação receberam 401; autenticadas com Basic receberam 200, incluindo repetição. Após parar o servidor, o processamento confirmou a operação pela API de teste da Easypay. Não houve entrega externa real ao webhook local.</li>
+            <li>A aplicação emitiu três FR e três NC na empresa de demonstração do TOConline, com dados fictícios reconstruídos de operações da sandbox verificadas pela API da Easypay.</li>
+            <li>Pack por MB WAY com FR e NC de 5,40 €. Hotel com FR de 5,40 € e NC de 4,59 €, ficando 0,81 €. Renovação da subscrição por cartão com FR e NC de 5,50 €.</li>
+            <li>Novas bases em memória recuperaram os seis documentos por referência, sem novas emissões. O titular abriu os seis PDFs com os valores corretos e cada NC ligada à FR. Outra conta recebeu HTTP 404 nos seis pedidos.</li>
+            <li>Captura tardia, contestações e falhas foram simuladas.</li>
+            <li>816 verificações automáticas em Chrome, Firefox e WebKit, com 136 combinações de página e perfil em seis configurações. Incluíram português e inglês, temas claro e escuro, larguras de 320 a 1440 px e texto a 200%, sem falhas no axe, cortes, transbordos ou sobreposições detetados.</li>
+            <li>Os 57 testes Playwright passaram em cada navegador, Chrome, Chromium, Firefox e WebKit, num total de 228 execuções sem falhas. A bateria Django registou 1041 testes por motor, sem falhas. Foram omitidos 19 no SQLite por dependerem de bloqueios e um no MariaDB por ser específico de SQLite.</li>
+            <li>Migrações desde <code>main</code> com dados fictícios em MariaDB e SQLite e instalação limpa sem Docker. Seis pedidos OAuth concorrentes fizeram uma só renovação do token TOConline em MariaDB.</li>
+          </ul>
+        </article>
+        <article class="evidence evidence-open">
+          <h3>Por confirmar no servidor final</h3>
+          <p>Faltam as verificações com a configuração final.</p>
+          <ul>
+            <li>Credenciais e métodos ativos na conta final. Para Multibanco, confirmar Single SPG com a Easypay e testar manualmente a captura e o reembolso numa conta habilitada.</li>
+            <li>Entrega da notificação Generic no endereço HTTPS público e confirmação da cobrança no job.</li>
+            <li>Validar o acesso OAuth, a empresa fiscal final e a série de FR e NC antes de ativar cobranças. Usar uma empresa e série autorizadas para os ensaios fiscais.</li>
+            <li>Envio de email por SMTP, atualização e recuperação numa cópia dos dados reais.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="antes-de-abrir" aria-labelledby="antes-titulo">
+      <h2 id="antes-titulo">Antes de abrir o site</h2>
+      <div class="launch">
+        <fieldset>
+          <legend>Lista de verificação</legend>
+          <label><input type="checkbox" data-check="server"> Preparar MariaDB 11.8 e testar a restauração e as migrações numa cópia da base de dados.</label>
+          <label><input type="checkbox" data-check="vars"> Validar as contas finais e confirmar que um email de teste chega ao destinatário.</label>
+          <label><input type="checkbox" data-check="webhook-generic"> Configurar Generic na Easypay com autenticação Basic e verificar a entrega no endereço HTTPS público.</label>
+          <label><input type="checkbox" data-check="webhook-job"> Agendar a confirmação das notificações pela API a cada minuto.</label>
+          <label><input type="checkbox" data-check="jobs"> Agendar as tarefas de sincronização e recuperação e ligar os alertas.</label>
+          <label><input type="checkbox" data-check="fiscal-final"> Confirmar o acesso à empresa fiscal final e a série de FR e NC antes de ativar cobranças.</label>
+          <label><input type="checkbox" data-check="legal-publication"> Publicar os Termos e Condições e a Política de Privacidade em vigor, em português e inglês.</label>
+        </fieldset>
+        <p>O agendador deve executar <code>process_easypay_webhooks --limit 50</code> a cada minuto. <a href="../deployment.md#4-integrações">Configurar o webhook</a></p>
+        <p>Ao atualizar com pagamentos em curso, suspenda novas operações, pause os jobs de pagamentos e reembolsos e aguarde que terminem antes das migrações. Reveja os pendentes na Easypay antes de retomar. <a href="../deployment.md#2-build-e-release">Passos da atualização</a></p>
+        <p>Para testar Multibanco na sandbox da loja, crie uma reserva de teste, simule o pagamento em Pontual → Listar e, após a confirmação, peça o reembolso no OlhóCão. Verifique a devolução e a NC na empresa fiscal de teste. Até à confirmação de Single SPG, use cartão e MB WAY nas novas ligações com <code>EASYPAY_PAYMENT_METHODS=<wbr>CC,MBW</code>.</p>
+        <div class="topic-links">
+          <a href="../deployment.md#1-segredos-e-configuração">Variáveis e servidor</a>
+          <a href="../deployment.md#servidor-sem-docker">Instalação sem Docker</a>
+          <a href="../deployment.md#5-jobs">Tarefas agendadas</a>
+          <a data-route="backoffice/legal-documents/" href="http://127.0.0.1:8766/backoffice/legal-documents/">Documentos legais na Gestão</a>
+          <a href="../deployment.md#documentos-legais">Verificar a publicação legal</a>
+          <a href="../payment-and-subscription-flows.md">Regras de pagamentos</a>
+          <a href="https://docs.easypay.pt/pt/docs/guides/payment-methods">Métodos e testes na Easypay</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

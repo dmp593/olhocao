@@ -1,0 +1,8 @@
+{% load i18n %}
+
+<form method="post" action="{% url 'hotel:booking_payment_verify' booking.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="ui-btn {% if payment_verification_pending %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}{% if compact %} ui-btn-compact{% endif %}">
+        {% trans "Check payment status" %}
+    </button>
+</form>

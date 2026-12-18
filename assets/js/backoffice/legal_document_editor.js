@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const sectionTemplate = document.getElementById("legal-section-template");
   const clauseTemplate = document.getElementById("legal-clause-template");
   const totalSectionsInput = document.getElementById("id_sections-TOTAL_FORMS");
+  const addSectionButton = editor.querySelector("[data-add-section]");
 
   function integerValue(input) {
     return Number.parseInt(input.value, 10) || 0;
@@ -76,6 +77,8 @@ document.addEventListener("DOMContentLoaded", () => {
     element.hidden = true;
   }
 
+  updateOrderFields(sectionsContainer, "[data-legal-section]", "[data-section-number]");
+
   editor.addEventListener("click", (event) => {
     if (event.target.closest("[data-add-section]")) {
       addSection();
@@ -94,12 +97,14 @@ document.addEventListener("DOMContentLoaded", () => {
       const clause = event.target.closest("[data-legal-clause]");
       markForDeletion(clause);
       updateOrderFields(section.querySelector("[data-legal-clauses]"), "[data-legal-clause]");
+      section.querySelector("[data-add-clause]").focus();
       return;
     }
 
     if (event.target.closest("[data-remove-section]")) {
       markForDeletion(section);
       updateOrderFields(sectionsContainer, "[data-legal-section]", "[data-section-number]");
+      addSectionButton.focus();
     }
   });
 });
